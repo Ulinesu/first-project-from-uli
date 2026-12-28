@@ -1,0 +1,6 @@
+﻿class_id,class_name_en,class_name_zh,train_images,val_images,test_images,total_images,train_boxes,val_boxes,test_boxes,total_boxes
+0,recyclable,可回收物,822,138,53,1013,1069,352,184,1605
+1,hazardous,有害垃圾,478,85,32,595,545,167,85,797
+2,kitchen,厨余垃圾,508,90,35,633,569,175,90,834
+3,other,其他垃圾,448,68,23,539,468,142,73,683
+-1,total,合计,2233,369,137,2739,2651,836,432,3919
