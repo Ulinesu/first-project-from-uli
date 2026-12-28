@@ -9,7 +9,8 @@ __pycache__/
 
 # 本地缓存与协作桥状态（不入库）
 .cache/
-.collab/
+.collab/*
+!.collab/campus_pipeline/
 Ultralytics/
 
 # 数据集、权重与训练输出（本地大文件）
@@ -38,3 +39,6 @@ tools/
 # 论文与学校表单含姓名学号等个人信息，仅本地保留（保留目录占位）
 docs/thesis/*
 !docs/thesis/.gitkeep
+
+# 含姓名学号与导师信息，仅本地保留不入库
+docs/results/phase1_progress_status.md

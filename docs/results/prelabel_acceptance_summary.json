@@ -1,0 +1,279 @@
+{
+  "doc_role": "预标注草稿器 weights/prelabel.pt 的真实训练与独立验收证据（仅公开四类；非最终毕设模型、非校园测试集指标）",
+  "generated_at": "2026-12-28",
+  "planning_provenance": {
+    "model": "doubao/person-kimi-k3-2-flash",
+    "fallback_used": false,
+    "duration_ms": 135416,
+    "artifact": ".collab/phase1/kimi_prelabel_plan.md"
+  },
+  "implementation_provenance": {
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "fallback_used": false,
+    "note": "首轮 WO3 一次产出代码+测试+跑 pytest 900s 超时且零文件落盘；拆为 WO3a（仅写 src/train_prelabel.py，48.1s 完成）与 WO3b（仅写 tests/test_train_prelabel.py，327.2s 完成）后成功；主代理未直接写 src/ 代码",
+    "src_train_prelabel_py": "src/train_prelabel.py",
+    "tests_file": "tests/test_train_prelabel.py"
+  },
+  "pytest_full_suite": {
+    "passed": 76,
+    "skipped": 1,
+    "note": "原基线 44 passed, 1 skipped + 新增 32 passed"
+  },
+  "native_fresh_process_check": {
+    "fresh_process_no_src_import": true,
+    "src_modules_in_sys_modules": false,
+    "src_in_sys_modules": false,
+    "names": [
+      "recyclable",
+      "hazardous",
+      "kitchen",
+      "other"
+    ],
+    "nc": 4,
+    "custom_cbam_modules": 0
+  },
+  "training": {
+    "init_weights": "weights/yolo11n.pt",
+    "architecture": "原生 Ultralytics YOLO11n（不含 src.modules / 自定义 CBAM）",
+    "manifest": ".cache/public4_split_preview/public4_split_manifest.csv",
+    "cleaned_root": "datasets/cleaned/public4",
+    "hardlink_dataset_dir": "datasets/prelabel_public4",
+    "cache_isolation": "train.cache/val.cache/test.cache 均写入 datasets/prelabel_public4/labels/，datasets/cleaned/public4/labels 下 .cache 数为 0",
+    "split_usage": {
+      "train_for_model_train": 2233,
+      "val_for_early_stop_and_best": 369,
+      "test_never_used_in_train_or_val": 137
+    },
+    "test_disjoint_from_train_val": {
+      "sha256_overlap": 0,
+      "group_id_overlap": 0
+    },
+    "hyperparameters": {
+      "data": "F:\\ai ProDuct\\gabage-sorting\\datasets\\prelabel_public4\\data.yaml",
+      "epochs": 25,
+      "patience": 7,
+      "batch": 16,
+      "imgsz": 640,
+      "workers": 2,
+      "cache": false,
+      "amp": true,
+      "device": "0",
+      "seed": 42,
+      "optimizer": "AdamW",
+      "lr0": 0.001,
+      "lrf": 0.01,
+      "cos_lr": true,
+      "warmup_epochs": 3,
+      "weight_decay": 0.0005,
+      "close_mosaic": 10,
+      "mosaic": 1.0,
+      "mixup": 0.0,
+      "copy_paste": 0.0,
+      "plots": false,
+      "save": true,
+      "exist_ok": false,
+      "pretrained": true,
+      "verbose": true,
+      "project": "F:\\ai ProDuct\\gabage-sorting\\runs\\prelabel",
+      "name": "prelabel_yolo11n_public4"
+    },
+    "epochs_completed": 25,
+    "duration_seconds": 2651.595,
+    "run_dir": "runs/prelabel/prelabel_yolo11n_public4",
+    "target_weights": "weights/prelabel.pt",
+    "target_bytes": 5456019,
+    "target_sha256": "5fb23a00c61af8e70ad2a4d526ead01f8852090e41e6abc5b00c1670b184f146",
+    "identical_to_run_best_pt": true,
+    "best_epoch_by_ultralytics_fitness": 24,
+    "meta_json_best_epoch_minus1_note": "weights/prelabel_train_meta.json 中 best_epoch=-1 源于 Ultralytics 训练结束剥离 checkpoint 时将 ckpt['epoch'] 置为 -1；按 results.csv 的 fitness=0.1*mAP50+0.9*mAP50-95 计算最佳轮为第 24 轮（1-based）",
+    "best_epoch_val_metrics_reference": {
+      "mAP50": 0.7077,
+      "mAP50_95": 0.4654,
+      "precision": 0.7067,
+      "recall": 0.6573
+    }
+  },
+  "heldout_public4_test_137_evaluation": {
+    "disclaimer": "以下均为公开四类留出集（137 图 / 432 框）上的预标注草稿器参考指标，绝不能写作毕设最终模型或校园测试集指标",
+    "model_val_reference": {
+      "mAP50": 0.5734,
+      "mAP50_95": 0.3583,
+      "mp": 0.6214,
+      "mr": 0.5171,
+      "per_class_ap50": {
+        "recyclable": 0.6413,
+        "hazardous": 0.7242,
+        "kitchen": 0.4282,
+        "other": 0.4997
+      },
+      "per_class_ap50_95": {
+        "recyclable": 0.3985,
+        "hazardous": 0.511,
+        "kitchen": 0.2367,
+        "other": 0.287
+      },
+      "seconds": 21.13
+    },
+    "run_prelabel_default_conf025": {
+      "out_dir": "F:\\ai ProDuct\\gabage-sorting\\.cache\\prelabel_acceptance\\public4_test_prelabel",
+      "all_pending_verified": true,
+      "pred_boxes": 266,
+      "gt_boxes": 432,
+      "pred_to_gt_ratio": 0.6157,
+      "no_box_ratio": 0.0365,
+      "redline_pass_at_default_conf025": false,
+      "note": "conf=0.25 下 pred/gt=0.6157 < Kimi 启发阈值 0.7；no_box_ratio=0.0365 <= 0.10 通过，四类均有预测通过"
+    },
+    "run_prelabel_recommended_conf010": {
+      "out_dir": "F:\\ai ProDuct\\gabage-sorting\\.cache\\prelabel_acceptance\\public4_test_prelabel_conf010_r2",
+      "runtime_seconds": 24.53,
+      "all_137_pending_verified_empty0_split_empty": true,
+      "classes_txt_ok": true,
+      "pred_boxes": 325,
+      "gt_boxes": 432,
+      "pred_to_gt_ratio": 0.7523,
+      "no_box_images": 1,
+      "no_box_ratio": 0.0073,
+      "class_agnostic_iou50": {
+        "tp": 236,
+        "fp": 89,
+        "fn": 196,
+        "recall": 0.5463,
+        "precision": 0.7262
+      },
+      "class_aware_iou50": {
+        "tp": 203,
+        "fp": 122,
+        "fn": 229,
+        "recall": 0.4699,
+        "precision": 0.6246
+      },
+      "per_class_caw_recall": {
+        "recyclable": 0.5109,
+        "hazardous": 0.6588,
+        "kitchen": 0.3444,
+        "other": 0.3014
+      },
+      "pred_by_class": {
+        "0": 148,
+        "1": 89,
+        "2": 54,
+        "3": 34
+      },
+      "all_four_classes_predicted": true,
+      "redlines_all_pass_at_conf010": true,
+      "stratified": {
+        "blur_lt60": {
+          "n_gt": 10,
+          "recall_ci": 1.0,
+          "recall_caw": 1.0
+        },
+        "nonblur_ge60": {
+          "n_gt": 422,
+          "recall_ci": 0.5355,
+          "recall_caw": 0.4573
+        },
+        "multi_gt_ge2": {
+          "n_gt": 369,
+          "recall_ci": 0.477,
+          "recall_caw": 0.3902
+        },
+        "single_gt_1": {
+          "n_gt": 63,
+          "recall_ci": 0.9524,
+          "recall_caw": 0.9365
+        },
+        "small_boxes_area_lt_1pct": {
+          "n_gt": 1,
+          "recall_ci": 0.0
+        }
+      }
+    },
+    "conf_sweep": [
+      {
+        "conf": 0.25,
+        "pred_boxes": 266,
+        "gt_boxes": 432,
+        "pred_to_gt_ratio": 0.6157,
+        "pred_per_image": 1.942,
+        "no_box_ratio": 0.0365,
+        "recall_ci": 0.4954,
+        "precision_ci": 0.8045,
+        "recall_caw": 0.4236,
+        "precision_caw": 0.688,
+        "pred_by_class": [
+          120,
+          81,
+          40,
+          25
+        ],
+        "seconds_for_137": 8.92
+      },
+      {
+        "conf": 0.2,
+        "pred_boxes": 282,
+        "gt_boxes": 432,
+        "pred_to_gt_ratio": 0.6528,
+        "pred_per_image": 2.058,
+        "no_box_ratio": 0.0365,
+        "recall_ci": 0.5139,
+        "precision_ci": 0.7872,
+        "recall_caw": 0.4375,
+        "precision_caw": 0.6702,
+        "pred_by_class": [
+          127,
+          84,
+          42,
+          29
+        ],
+        "seconds_for_137": 9.74
+      },
+      {
+        "conf": 0.15,
+        "pred_boxes": 295,
+        "gt_boxes": 432,
+        "pred_to_gt_ratio": 0.6829,
+        "pred_per_image": 2.153,
+        "no_box_ratio": 0.0292,
+        "recall_ci": 0.5231,
+        "precision_ci": 0.7661,
+        "recall_caw": 0.4491,
+        "precision_caw": 0.6576,
+        "pred_by_class": [
+          136,
+          85,
+          43,
+          31
+        ],
+        "seconds_for_137": 3.09
+      },
+      {
+        "conf": 0.1,
+        "pred_boxes": 325,
+        "gt_boxes": 432,
+        "pred_to_gt_ratio": 0.7523,
+        "pred_per_image": 2.372,
+        "no_box_ratio": 0.0073,
+        "recall_ci": 0.5463,
+        "precision_ci": 0.7262,
+        "recall_caw": 0.4699,
+        "precision_caw": 0.6246,
+        "pred_by_class": [
+          148,
+          89,
+          54,
+          34
+        ],
+        "seconds_for_137": 4.09
+      }
+    ],
+    "root_cause_analysis": "贪心切分以框数目标为主（图数权重 0.5），导致 train 平均仅 1.19 框/图（多为单目标），val 2.27、test 3.15 框/图（多目标密集图集中）。模型因此学到偏单目标先验：在 GT=1 的 63 个测试框上类无关召回 0.9524、分类精确召回 0.9365；而在 GT>=2 的 369 个测试框上类无关召回 0.4770、分类召回 0.3902。厨余与其他类语义相近也有部分分类混淆。",
+    "followup_improvement_options": [
+      "校园实拍后用更高图数权重重新分组切分（修改 src/data_pipeline.py 须走 DS 工单并补测试），使 train 不再以单目标图占绝对多数",
+      "人工 LabelImg 修框时重点检查多目标图漏框（尤其厨余、其他类）",
+      "草稿器辅助标注校园图时推荐 conf=0.10 起步（单/少目标场景框质好，误框在 LabelImg 中删除成本低）"
+    ]
+  },
+  "formal_dataset_stats_csv_created": false,
+  "campus_closed_loop_completed": false
+}

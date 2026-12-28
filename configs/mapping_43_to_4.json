@@ -1,0 +1,556 @@
+{
+  "schema_version": 1,
+  "target_classes": [
+    "recyclable",
+    "hazardous",
+    "kitchen",
+    "other"
+  ],
+  "review_status": "approved",
+  "standard_basis": "GB/T 19095-2019；上海市生活垃圾分类投放指引（2024版）；上海市政府2026-03-25问答；项目 src/category_map.py 固定口径",
+  "policy_notes": [
+    "D 类直接映射；C 类默认不自动合并（须人工逐框 override）；X 类永不合并。",
+    "充电宝按锂电池归有害（1），不采用深圳小型电子归可回收口径。",
+    "过期药连同包装归有害（1），与 src/category_map.py 一致。",
+    "华为补充数据只进训练集，不进入 val/test。"
+  ],
+  "entries": [
+    {
+      "source_id": 0,
+      "source_name_zh": "一次性快餐盒",
+      "source_name_en": "Disposable Fast Food Box",
+      "decision": "C",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [
+        0,
+        3
+      ],
+      "condition_or_reason": "清洁且纳入专项回收的塑料餐盒→0；油污污损或非专项一次性餐具→3；外观难判清洁度，默认不自动合并"
+    },
+    {
+      "source_id": 1,
+      "source_name_zh": "書籍紙張",
+      "source_name_en": "Book Paper",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "清洁书本报纸纸张→0；严重油污污损样本在抽检中剔除"
+    },
+    {
+      "source_id": 2,
+      "source_name_zh": "充電寶",
+      "source_name_en": "Power Bank",
+      "decision": "C",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [
+        1
+      ],
+      "condition_or_reason": "含锂电池的充电宝整体按 category_map 锂电池口径归1(hazardous)，不按深圳小型电子归0；需人工确认图内确为充电宝"
+    },
+    {
+      "source_id": 3,
+      "source_name_zh": "剩飯剩菜",
+      "source_name_en": "Leftovers",
+      "decision": "D",
+      "enable": true,
+      "target_id": 2,
+      "candidate_target_ids": [
+        2
+      ],
+      "condition_or_reason": "剩饭剩菜属厨余湿垃圾"
+    },
+    {
+      "source_id": 4,
+      "source_name_zh": "包",
+      "source_name_en": "Package",
+      "decision": "C",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "确认为书包/手提包等织物或皮革包袋→0；英文 Package 若实指快递包装/塑料袋或材质不明则排除"
+    },
+    {
+      "source_id": 5,
+      "source_name_zh": "垃圾桶",
+      "source_name_en": "Trash Can",
+      "decision": "X",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [],
+      "condition_or_reason": "标签多为在用垃圾桶容器而非废弃垃圾本体，非目标物且材质不定，禁止并入"
+    },
+    {
+      "source_id": 6,
+      "source_name_zh": "塑料器皿",
+      "source_name_en": "Plastic Utensils",
+      "decision": "C",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [
+        0,
+        3
+      ],
+      "condition_or_reason": "清洁塑料器皿→0；油污残留或污损塑料餐具→3"
+    },
+    {
+      "source_id": 7,
+      "source_name_zh": "塑料玩具",
+      "source_name_en": "Plastic Toys",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "塑料玩具属清洁塑料制品可回收"
+    },
+    {
+      "source_id": 8,
+      "source_name_zh": "塑料衣架",
+      "source_name_en": "Plastic Hangers",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "塑料衣架属塑料制品可回收"
+    },
+    {
+      "source_id": 9,
+      "source_name_zh": "大骨頭",
+      "source_name_en": "Big Bones",
+      "decision": "D",
+      "enable": true,
+      "target_id": 3,
+      "candidate_target_ids": [
+        3
+      ],
+      "condition_or_reason": "大骨头难腐归其他垃圾，与 GB/T 19095 及 category_map 一致"
+    },
+    {
+      "source_id": 10,
+      "source_name_zh": "乾電池",
+      "source_name_en": "Dry Battery",
+      "decision": "C",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [
+        3,
+        1
+      ],
+      "condition_or_reason": "明确无汞普通干电池→3（同 category_map 普通干电池）；明确镍镉/氧化汞/纽扣电池→1；外观难分化学成分时不合并"
+    },
+    {
+      "source_id": 11,
+      "source_name_zh": "快遞紙袋",
+      "source_name_en": "Express Paper Bag",
+      "decision": "C",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [
+        0,
+        3
+      ],
+      "condition_or_reason": "清洁干燥快递纸袋/包装纸→0；油污或严重污损→3"
+    },
+    {
+      "source_id": 12,
+      "source_name_zh": "插頭電線",
+      "source_name_en": "Plug Wire",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "电线插头属小型废弃电子与金属塑料复合物，上海指引列可回收"
+    },
+    {
+      "source_id": 13,
+      "source_name_zh": "舊衣服",
+      "source_name_en": "Old Clothes",
+      "decision": "C",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [
+        0,
+        3
+      ],
+      "condition_or_reason": "清洁外衣裤等织物→0；上海指引中内衣/袜子/毛巾及污损织物→3"
+    },
+    {
+      "source_id": 14,
+      "source_name_zh": "易拉罐",
+      "source_name_en": "Can",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "金属易拉罐可回收"
+    },
+    {
+      "source_id": 15,
+      "source_name_zh": "枕頭",
+      "source_name_en": "Pillow",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "旧枕头属上海可回收织物床品类"
+    },
+    {
+      "source_id": 16,
+      "source_name_zh": "果皮果肉",
+      "source_name_en": "Peel and Pulp",
+      "decision": "D",
+      "enable": true,
+      "target_id": 2,
+      "candidate_target_ids": [
+        2
+      ],
+      "condition_or_reason": "果皮果肉属厨余湿垃圾"
+    },
+    {
+      "source_id": 17,
+      "source_name_zh": "毛絨玩具",
+      "source_name_en": "Stuffed Toy",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "毛绒玩具属可回收织物玩具"
+    },
+    {
+      "source_id": 18,
+      "source_name_zh": "污損塑料",
+      "source_name_en": "Defiled Plastic",
+      "decision": "D",
+      "enable": true,
+      "target_id": 3,
+      "candidate_target_ids": [
+        3
+      ],
+      "condition_or_reason": "源类名明确污损塑料，按上海口径归其他垃圾"
+    },
+    {
+      "source_id": 19,
+      "source_name_zh": "污損用紙",
+      "source_name_en": "Contaminated paper",
+      "decision": "D",
+      "enable": true,
+      "target_id": 3,
+      "candidate_target_ids": [
+        3
+      ],
+      "condition_or_reason": "源类名明确污损用纸，按上海口径归其他垃圾"
+    },
+    {
+      "source_id": 20,
+      "source_name_zh": "洗護用品",
+      "source_name_en": "Toilet care products",
+      "decision": "C",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [
+        0,
+        3
+      ],
+      "condition_or_reason": "洗发水瓶/沐浴露瓶等普通洗护塑料瓶清洁倒空→0；残留难清或污损→3（英文 Toilet care products 译名宽泛须看图，危险化学容器另议）"
+    },
+    {
+      "source_id": 21,
+      "source_name_zh": "煙蒂",
+      "source_name_en": "Cigarette butts",
+      "decision": "D",
+      "enable": true,
+      "target_id": 3,
+      "candidate_target_ids": [
+        3
+      ],
+      "condition_or_reason": "烟蒂按上海指引归干垃圾（其他）"
+    },
+    {
+      "source_id": 22,
+      "source_name_zh": "牙籤",
+      "source_name_en": "Toothpicks",
+      "decision": "D",
+      "enable": true,
+      "target_id": 3,
+      "candidate_target_ids": [
+        3
+      ],
+      "condition_or_reason": "牙签按上海指引竹制品/干垃圾口径归其他垃圾"
+    },
+    {
+      "source_id": 23,
+      "source_name_zh": "玻璃器皿",
+      "source_name_en": "Glassware",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "玻璃器皿归可回收，注意与陶瓷器皿区分"
+    },
+    {
+      "source_id": 24,
+      "source_name_zh": "砧板",
+      "source_name_en": "Baffle",
+      "decision": "C",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "英文 Baffle 意为挡板与中文砧板冲突，必须逐图人工确认确为清洁木质砧板才→0；实为挡板/隔板或非木质/不明一律排除"
+    },
+    {
+      "source_id": 25,
+      "source_name_zh": "筷子",
+      "source_name_en": "Chopsticks",
+      "decision": "D",
+      "enable": true,
+      "target_id": 3,
+      "candidate_target_ids": [
+        3
+      ],
+      "condition_or_reason": "筷子（竹木一次性筷为主）按上海指引及 category_map 一次性餐具示例归其他垃圾"
+    },
+    {
+      "source_id": 26,
+      "source_name_zh": "紙盒紙箱",
+      "source_name_en": "Carton box",
+      "decision": "C",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [
+        0,
+        3
+      ],
+      "condition_or_reason": "清洁干燥纸盒纸箱→0；油污沾染（如油渍披萨盒）或严重污损→3"
+    },
+    {
+      "source_id": 27,
+      "source_name_zh": "花盆",
+      "source_name_en": "Flower pot",
+      "decision": "C",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [
+        0,
+        3
+      ],
+      "condition_or_reason": "塑料或金属花盆→0；陶瓷花盆/硬陶碎片→3；材质不明排除"
+    },
+    {
+      "source_id": 28,
+      "source_name_zh": "茶葉渣",
+      "source_name_en": "Tea residue",
+      "decision": "D",
+      "enable": true,
+      "target_id": 2,
+      "candidate_target_ids": [
+        2
+      ],
+      "condition_or_reason": "茶叶渣属厨余湿垃圾"
+    },
+    {
+      "source_id": 29,
+      "source_name_zh": "菜幫菜葉",
+      "source_name_en": "Cai Bang Cai Ye",
+      "decision": "D",
+      "enable": true,
+      "target_id": 2,
+      "candidate_target_ids": [
+        2
+      ],
+      "condition_or_reason": "菜帮菜叶属厨余湿垃圾"
+    },
+    {
+      "source_id": 30,
+      "source_name_zh": "蛋殼",
+      "source_name_en": "Egg Shell",
+      "decision": "D",
+      "enable": true,
+      "target_id": 2,
+      "candidate_target_ids": [
+        2
+      ],
+      "condition_or_reason": "蛋壳属厨余湿垃圾"
+    },
+    {
+      "source_id": 31,
+      "source_name_zh": "調料瓶",
+      "source_name_en": "Sauce Bottle",
+      "decision": "C",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [
+        0,
+        3
+      ],
+      "condition_or_reason": "玻璃/塑料调料瓶倒空洗净→0；油污酱料残留难清→3"
+    },
+    {
+      "source_id": 32,
+      "source_name_zh": "軟膏",
+      "source_name_en": "Ointment",
+      "decision": "C",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [
+        1,
+        3
+      ],
+      "condition_or_reason": "过期/残余药膏及其内包装→1（与 category_map 过期药品一致）；完全清空且确认无药剂残留的软管→3（保守不自动归0）"
+    },
+    {
+      "source_id": 33,
+      "source_name_zh": "過期藥物",
+      "source_name_en": "Expired Medicine",
+      "decision": "D",
+      "enable": true,
+      "target_id": 1,
+      "candidate_target_ids": [
+        1
+      ],
+      "condition_or_reason": "过期药物按 category_map 过期药品连同包装口径统一归1(hazardous)，拆分外盒另归0的细则不在跨集自动合并中启用"
+    },
+    {
+      "source_id": 34,
+      "source_name_zh": "酒瓶",
+      "source_name_en": "Wine Bottle",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "酒瓶玻璃容器可回收"
+    },
+    {
+      "source_id": 35,
+      "source_name_zh": "金屬廚具",
+      "source_name_en": "Metal Kitchenware",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "金属厨具属金属可回收物"
+    },
+    {
+      "source_id": 36,
+      "source_name_zh": "金屬器皿",
+      "source_name_en": "Metal Utensils",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "金属器皿属金属可回收物（抽检排除陶瓷混标）"
+    },
+    {
+      "source_id": 37,
+      "source_name_zh": "金屬食品罐",
+      "source_name_en": "Metal Food Cans",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "金属食品罐属金属可回收物"
+    },
+    {
+      "source_id": 38,
+      "source_name_zh": "鍋",
+      "source_name_en": "Pots",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "锅具金属制品属金属可回收物（抽检排除陶瓷锅混标）"
+    },
+    {
+      "source_id": 39,
+      "source_name_zh": "陶瓷器皿",
+      "source_name_en": "Ceramic utensils",
+      "decision": "D",
+      "enable": true,
+      "target_id": 3,
+      "candidate_target_ids": [
+        3
+      ],
+      "condition_or_reason": "陶瓷器皿按上海指引归其他垃圾，严禁误并玻璃可回收"
+    },
+    {
+      "source_id": 40,
+      "source_name_zh": "鞋",
+      "source_name_en": "shoes",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "旧鞋属上海可回收织物/鞋类（严重污损破损失去回收价值者抽检剔除）"
+    },
+    {
+      "source_id": 41,
+      "source_name_zh": "食用油桶",
+      "source_name_en": "edible oil drums",
+      "decision": "C",
+      "enable": false,
+      "target_id": null,
+      "candidate_target_ids": [
+        0,
+        3
+      ],
+      "condition_or_reason": "食用油桶倒空并清洗干净→0（上海指引塑料瓶罐示例含食用油桶）；油污残留难清→3"
+    },
+    {
+      "source_id": 42,
+      "source_name_zh": "飲料瓶",
+      "source_name_en": "drink bottles",
+      "decision": "D",
+      "enable": true,
+      "target_id": 0,
+      "candidate_target_ids": [
+        0
+      ],
+      "condition_or_reason": "饮料瓶属塑料瓶罐可回收，与 category_map 塑料瓶一致（严重污损者抽检复核）"
+    },
+    {
+      "source_id": 43,
+      "source_name_zh": "魚骨",
+      "source_name_en": "fish bones",
+      "decision": "D",
+      "enable": true,
+      "target_id": 2,
+      "candidate_target_ids": [
+        2
+      ],
+      "condition_or_reason": "鱼骨按上海指引列湿垃圾（厨余），与 category_map 大骨头备注鱼刺可投厨余一致，区别于难腐大骨头"
+    }
+  ]
+}
