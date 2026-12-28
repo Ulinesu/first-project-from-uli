@@ -1,0 +1,5 @@
+group,cfg,iou,params_m,epochs_done,last_box_loss,last_cls_loss,last_dfl_loss,status,sample_detections,best_pt_bytes,reload_infer_ok
+smoke_E0,yolov8n.yaml,ciou,3.012,2,0.97618,3.35527,1.18743,PASS,0,6203683,True
+smoke_E1,configs/yolov8n-ghost.yaml,ciou,1.72,2,3.67887,4.24862,3.38252,PASS,0,3710473,True
+smoke_E2,configs/yolov8n-cbam.yaml,ciou,3.023,2,2.86233,4.55672,4.42465,PASS,0,6236918,True
+smoke_E3,yolov8n.yaml,wiou,3.012,2,0.96703,3.35527,1.18743,PASS,0,6203683,True

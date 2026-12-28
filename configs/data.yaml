@@ -1,0 +1,7 @@
+# GB/T 19095 校园垃圾分类四类数据集配置（阶段 1 填充 datasets/yolo，阶段 0 冒烟使用独立 .cache 配置）
+path: datasets/yolo
+train: images/train
+val: images/val
+test: images/test
+nc: 4
+names: ['recyclable', 'hazardous', 'kitchen', 'other']

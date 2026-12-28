@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# 本地虚拟环境
+.venv/
+
+# 本地缓存与协作桥状态（不入库）
+.cache/
+.collab/
+Ultralytics/
+
+# 数据集、权重与训练输出（本地大文件）
+datasets/
+weights/
+runs/
+
+# 本地数据库与模型权重文件
+records.db
+*.pt
+*.pth
+*.onnx
+*.engine
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# 本地跨模型协同规则与桥脚本（含本机环境与连接器配置信息，仅本地保留不入库）
+AGENTS.md
+TEAM.md
+tools/
+
+# 论文与学校表单含姓名学号等个人信息，仅本地保留（保留目录占位）
+docs/thesis/*
+!docs/thesis/.gitkeep
