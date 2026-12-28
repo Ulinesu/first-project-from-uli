@@ -48,6 +48,84 @@ def _list_top_level_xml(save_dir: Path):
     )
 
 
+def _install_canvas_paint_guard() -> None:
+    """运行时替换 Canvas.paintEvent，兼容 PyQt5 5.15 的整数/浮点重载。
+
+    缓存的 labelImg 1.8.6 在 Canvas.paintEvent 里把 float 坐标传给
+    QPainter.drawRect/drawLine，PyQt5 5.15 抛 TypeError 后由 Qt 虚函数调用
+    转成 qFatal 直接崩溃。这里完整复刻原实现，只把三处坐标改为 QRectF/QPointF。
+    """
+    from libs.canvas import Canvas
+
+    if getattr(Canvas, "_campus_paint_guard", False):
+        return
+
+    from PyQt5.QtCore import QPointF, QRectF, Qt
+    from PyQt5.QtGui import QBrush, QColor, QPainter
+    from libs.shape import Shape
+
+    def _safe_paint_event(self, event):
+        if not self.pixmap:
+            return super(Canvas, self).paintEvent(event)
+
+        p = self._painter
+        p.begin(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.HighQualityAntialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+
+        p.scale(self.scale, self.scale)
+        p.translate(self.offset_to_center())
+
+        p.drawPixmap(0, 0, self.pixmap)
+        Shape.scale = self.scale
+        Shape.label_font_size = self.label_font_size
+        for shape in self.shapes:
+            if (shape.selected or not self._hide_background) and self.isVisible(shape):
+                shape.fill = shape.selected or shape == self.h_shape
+                shape.paint(p)
+        if self.current:
+            self.current.paint(p)
+            self.line.paint(p)
+        if self.selected_shape_copy:
+            self.selected_shape_copy.paint(p)
+
+        # Paint rect
+        if self.current is not None and len(self.line) == 2:
+            left_top = self.line[0]
+            right_bottom = self.line[1]
+            p.setPen(self.drawing_rect_color)
+            brush = QBrush(Qt.BDiagPattern)
+            p.setBrush(brush)
+            p.drawRect(QRectF(left_top, right_bottom).normalized())
+
+        if self.drawing() and not self.prev_point.isNull() and not self.out_of_pixmap(self.prev_point):
+            p.setPen(QColor(0, 0, 0))
+            p.drawLine(
+                QPointF(self.prev_point.x(), 0),
+                QPointF(self.prev_point.x(), self.pixmap.height()),
+            )
+            p.drawLine(
+                QPointF(0, self.prev_point.y()),
+                QPointF(self.pixmap.width(), self.prev_point.y()),
+            )
+
+        self.setAutoFillBackground(True)
+        if self.verified:
+            pal = self.palette()
+            pal.setColor(self.backgroundRole(), QColor(184, 239, 38, 128))
+            self.setPalette(pal)
+        else:
+            pal = self.palette()
+            pal.setColor(self.backgroundRole(), QColor(232, 232, 232, 255))
+            self.setPalette(pal)
+
+        p.end()
+
+    Canvas.paintEvent = _safe_paint_event
+    Canvas._campus_paint_guard = True
+
+
 def build_labelimg_window(image_dir, save_dir, predefined_path=None, offscreen: bool = False):
     """构造 (app, win)。失败时抛 FileNotFoundError / ValueError。"""
     image_dir = Path(image_dir)
@@ -89,6 +167,8 @@ def build_labelimg_window(image_dir, save_dir, predefined_path=None, offscreen: 
         SETTING_LABEL_FILE_FORMAT,
     )
     from libs.labelFile import LabelFile, LabelFileFormat  # noqa: F401
+
+    _install_canvas_paint_guard()
 
     app = QApplication.instance()
     if app is None:

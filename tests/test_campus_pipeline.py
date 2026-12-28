@@ -580,8 +580,6 @@ def test_labelimg_offscreen_yolo_format_classes_and_guard(work_dir):
                 app.processEvents()
             except Exception:
                 pass
-
-
 def test_labelimg_launch_command_uses_venv_boot(work_dir, monkeypatch):
     """启动器走基础 Python + venv_py_boot.py，清理环境变量，缺失解释器抛错。"""
     import types
@@ -692,6 +690,73 @@ def test_labelimg_close_settings_atomic_and_safe(work_dir, monkeypatch):
         persisted2 = pickle.loads(pkl_path.read_bytes())
         assert persisted2
         assert persisted2["labelFileFormat"] == LabelFileFormat.YOLO
+    finally:
+        if win is not None:
+            try:
+                win.set_clean()
+                win.close()
+            except Exception:
+                pass
+        if app is not None:
+            try:
+                app.processEvents()
+            except Exception:
+                pass
+
+
+def test_labelimg_canvas_paint_does_not_crash_while_drawing(work_dir):
+    """离屏回归：按 W 拖拽画新框时 Canvas.paintEvent 不得因 float 坐标崩溃。"""
+    img_dir = work_dir / "img"
+    review_dir = work_dir / "review"
+    save_dir = review_dir / "labels"
+
+    _make_pattern_jpeg(img_dir / "draw.jpg", seed=701, size=(400, 300))
+    cc.write_classes_txt(review_dir)
+
+    app = None
+    win = None
+    try:
+        app, win = build_labelimg_window(
+            str(img_dir),
+            str(save_dir),
+            predefined_path=str(SCRIPTS_DIR / "predefined_classes.txt"),
+            offscreen=True,
+        )
+
+        # 推进队列，排空 MainWindow 初始化时 QTimer 触发的 import_dir_images。
+        for _ in range(5):
+            app.processEvents()
+        assert win.file_path
+
+        win.resize(1200, 900)
+        win.show()
+        app.processEvents()
+
+        from PyQt5.QtCore import QPoint, Qt
+        from PyQt5.QtTest import QTest
+        from libs.canvas import Canvas
+
+        assert Canvas._campus_paint_guard is True
+        assert Canvas.paintEvent is not None
+        assert getattr(Canvas.paintEvent, "__name__", "") == "_safe_paint_event"
+
+        canvas = win.canvas
+        assert not canvas.pixmap.isNull()
+        canvas.set_editing(False)
+        app.processEvents()
+
+        QTest.mousePress(
+            canvas, Qt.LeftButton, Qt.NoModifier, QPoint(200, 200)
+        )
+        app.processEvents()
+        assert canvas.current is not None
+
+        QTest.mouseMove(canvas, QPoint(400, 400))
+        app.processEvents()
+        canvas.repaint()
+        app.processEvents()
+        assert len(canvas.line) == 2
+        # 不触发 mouseRelease：release 会 newShape 弹标签输入框。
     finally:
         if win is not None:
             try:
