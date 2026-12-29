@@ -1,0 +1,33 @@
+{
+  "manifest_sha256": "41b2f50eeeeb325021a6931018c85b1d493f5de811cd8f56255ce7d2c26e2c85",
+  "data_yaml_sha256": "e84e9618bb6f5cbf1ed87b53bd7f42d8910e4937ad8fc965185261659fc3cae1",
+  "source": "public4, public ground truth only",
+  "manifest_images": {
+    "train": 2233,
+    "val": 369,
+    "test": 137
+  },
+  "exact_id_hash_group_sets_disjoint": true,
+  "val": {
+    "images": 369,
+    "boxes": 836,
+    "per_class_boxes": [
+      352,
+      167,
+      175,
+      142
+    ],
+    "image_label_content_sha256": "8521bbb977b0d7982b9974209bb966ff9451bc9a8ea6c03a6338493d7ecefc26"
+  },
+  "test": {
+    "images": 137,
+    "boxes": 432,
+    "per_class_boxes": [
+      184,
+      85,
+      90,
+      73
+    ],
+    "image_label_content_sha256": "f9912805acf4dd7067779cd8afdb63434c248eef25ecf888e852355778444560"
+  }
+}

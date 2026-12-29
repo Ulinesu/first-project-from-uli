@@ -1,0 +1,172 @@
+{
+  "created_at": "2026-12-30T01:48:27+08:00",
+  "dataset": {
+    "manifest_sha256": "41b2f50eeeeb325021a6931018c85b1d493f5de811cd8f56255ce7d2c26e2c85",
+    "data_yaml_sha256": "e84e9618bb6f5cbf1ed87b53bd7f42d8910e4937ad8fc965185261659fc3cae1",
+    "source": "public4, public ground truth only",
+    "manifest_images": {
+      "train": 2233,
+      "val": 369,
+      "test": 137
+    },
+    "exact_id_hash_group_sets_disjoint": true
+  },
+  "environment": {
+    "python": "3.10.10",
+    "system": "Windows",
+    "torch": "2.5.1+cu121",
+    "cuda_build": "12.1",
+    "ultralytics": "8.3.253",
+    "opencv": "4.10.0",
+    "numpy": "1.26.4",
+    "thop": "0.1.1",
+    "device": "cuda:0",
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "gpu_memory_gib": 7.996,
+    "legacy_yolov5_commit": "915bbf294bb74c859f0b41f1c23bc395014ea679"
+  },
+  "eval_source_sha256": "1b5f4ddbc6d082148729d54013dd0f34333b295c01c18741f2683200daeb4fd8",
+  "image_size": [
+    640,
+    640
+  ],
+  "batch": 1,
+  "dtype": "float32, unfused PyTorch native",
+  "letterbox": "square; bilinear; pad RGB/BGR 114; no auto-rect; original coordinate evaluation",
+  "ap_candidate_conf": 0.001,
+  "operating_conf": 0.25,
+  "nms_iou": 0.7,
+  "nms_max_det": 300,
+  "nms_max_candidates": 30000,
+  "nms_class_aware": true,
+  "nms_multi_label": true,
+  "ap_iou_thresholds": [
+    0.5,
+    0.55,
+    0.6,
+    0.65,
+    0.7,
+    0.75,
+    0.8,
+    0.85,
+    0.9,
+    0.95
+  ],
+  "prf1": "macro class precision/recall at fixed confidence 0.25 and IoU=0.50; F1=2*macroP*macroR/(macroP+macroR)",
+  "ap_method": "Ultralytics 8.3.253 common greedy IoU matching and ap_per_class (101 point integration)",
+  "speed": "batch1, 50 warmup, 300 same val images in sorted order, FP32 unfused, wall latency incl letterbox/host transfer/model/NMS/clip/CPU boxes, excl file decode/disk/GUI",
+  "flops": "THOP approximate 2xMACs at 640 square; custom functional operations may be missed",
+  "model_selection": {
+    "candidate_ids": [
+      "E0",
+      "E1",
+      "E2",
+      "E3",
+      "E4"
+    ],
+    "primary_gate": "within 0.005 absolute (0.5 percentage points) of maximum validation mAP50-95",
+    "ranking_within_gate": "higher validation mAP50; then higher mAP50-95; then fewer parameters; then lower median latency",
+    "justification": "retain near-best localisation while prioritising reliable detection in the campus application",
+    "test_policy": "all models reported on held-out test only after candidate and all checkpoint digests are frozen; never re-rank from test"
+  },
+  "checkpoints": {
+    "E0": {
+      "name": "YOLOv8n baseline",
+      "family": "v8",
+      "repo_relative_path": "runs/detect/runs/train/E0_yolov8n/weights/best.pt",
+      "sha256": "56320528ac1b9917badbcc70db570cb559a79dae5738f86fc571ba220aef8453",
+      "bytes": 6240675
+    },
+    "C1": {
+      "name": "YOLOv5s v7.0",
+      "family": "v5",
+      "repo_relative_path": "runs/train/C1_yolov5s/weights/best.pt",
+      "sha256": "b5101593cee98edb73d028c1e4cc32633582639bb8b142185aa023073112bafa",
+      "bytes": 14405224
+    },
+    "E1": {
+      "name": "YOLOv8n + Ghost",
+      "family": "v8",
+      "repo_relative_path": "runs/train/E1_ghost/weights/best.pt",
+      "sha256": "eaf2740c8c90ca273cac762d9843f798ef70b30fd70795af76d15107703c0340",
+      "bytes": 3747529
+    },
+    "E2": {
+      "name": "YOLOv8n + CBAM",
+      "family": "v8",
+      "repo_relative_path": "runs/train/E2_cbam/weights/best.pt",
+      "sha256": "dffc6b1d89672eec946875c422991883e0816d4601a92fbf1e4f6db87111f7a4",
+      "bytes": 6274038
+    },
+    "E3": {
+      "name": "YOLOv8n + WIoU",
+      "family": "v8",
+      "repo_relative_path": "runs/train/E3_wiou/weights/best.pt",
+      "sha256": "3770a5eccc1b08ef4ad3c44db01534c09a891bcd787ba5fcdbe4fe9d6cbaadf6",
+      "bytes": 6240739
+    },
+    "E4": {
+      "name": "YOLOv8n + Ghost + CBAM",
+      "family": "v8",
+      "repo_relative_path": "runs/train/E4_ghost_cbam/weights/best.pt",
+      "sha256": "2d7a047a6f1e6fab7a03d4d1bfd23835ff6b7347b015607c3a74b0ad8938d260",
+      "bytes": 3780764
+    }
+  },
+  "train_last_rows": {
+    "E0": {
+      "id": "E0",
+      "epochs": 80,
+      "csv_last_epoch_index": 80,
+      "precision": 0.74992,
+      "recall": 0.66963,
+      "map50": 0.73175,
+      "map50_95": 0.47892
+    },
+    "C1": {
+      "id": "C1",
+      "epochs": 80,
+      "csv_last_epoch_index": 79,
+      "precision": 0.74182,
+      "recall": 0.64735,
+      "map50": 0.72187,
+      "map50_95": 0.43516
+    },
+    "E1": {
+      "id": "E1",
+      "epochs": 80,
+      "csv_last_epoch_index": 80,
+      "precision": 0.58538,
+      "recall": 0.50299,
+      "map50": 0.55052,
+      "map50_95": 0.33838
+    },
+    "E2": {
+      "id": "E2",
+      "epochs": 80,
+      "csv_last_epoch_index": 80,
+      "precision": 0.77264,
+      "recall": 0.61005,
+      "map50": 0.71192,
+      "map50_95": 0.44976
+    },
+    "E3": {
+      "id": "E3",
+      "epochs": 80,
+      "csv_last_epoch_index": 80,
+      "precision": 0.72594,
+      "recall": 0.68714,
+      "map50": 0.74903,
+      "map50_95": 0.47898
+    },
+    "E4": {
+      "id": "E4",
+      "epochs": 80,
+      "csv_last_epoch_index": 80,
+      "precision": 0.66358,
+      "recall": 0.53048,
+      "map50": 0.60194,
+      "map50_95": 0.37327
+    }
+  }
+}

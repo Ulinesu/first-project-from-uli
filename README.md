@@ -27,6 +27,8 @@ py -3.10 -B -S tools/venv_py_boot.py -m src.app
 
 ## 当前阶段
 
+截至 2026-12-30，E0、C1、E1–E4 已完成统一 80 轮公开集训练及六组最佳权重的验证/独立测试评估。预设协议仅凭验证集冻结 E0（YOLOv8n 基线）为当前部署候选，改进模块未达到综合增益门槛；校园独立评估仍待人工确认和继续采集。详见 [正式实验报告](docs/results/public4_eval_20261230/public4_evaluation_report.md)、[指标汇总 CSV](docs/results/public4_eval_20261230/summary.csv) 和 [消融解读及下一步](docs/results/public4_eval_20261230/analysis_notes.md)。评估可用 `py -3.10 -B -S tools/venv_py_boot.py -m src.eval_all --device 0` 在同一冻结数据及本地权重上重现。
+
 当前已完成 **阶段 0（工程骨架、可复现环境与最小改进链路）** 的代码实现：
 
 - 已具备核心模块代码（CBAM、WIoU、四类映射与 Detector、训练入口）与 3 份改进模型 YAML；

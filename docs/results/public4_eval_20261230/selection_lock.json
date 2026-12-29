@@ -1,0 +1,74 @@
+{
+  "locked_at": "2026-12-30T01:49:41+08:00",
+  "selected_id": "E0",
+  "eligible_ids": [
+    "E0"
+  ],
+  "rule": {
+    "candidate_ids": [
+      "E0",
+      "E1",
+      "E2",
+      "E3",
+      "E4"
+    ],
+    "primary_gate": "within 0.005 absolute (0.5 percentage points) of maximum validation mAP50-95",
+    "ranking_within_gate": "higher validation mAP50; then higher mAP50-95; then fewer parameters; then lower median latency",
+    "justification": "retain near-best localisation while prioritising reliable detection in the campus application",
+    "test_policy": "all models reported on held-out test only after candidate and all checkpoint digests are frozen; never re-rank from test"
+  },
+  "max_val_map50_95": 0.45347548959605993,
+  "weights_sha256": {
+    "E0": "56320528ac1b9917badbcc70db570cb559a79dae5738f86fc571ba220aef8453",
+    "C1": "b5101593cee98edb73d028c1e4cc32633582639bb8b142185aa023073112bafa",
+    "E1": "eaf2740c8c90ca273cac762d9843f798ef70b30fd70795af76d15107703c0340",
+    "E2": "dffc6b1d89672eec946875c422991883e0816d4601a92fbf1e4f6db87111f7a4",
+    "E3": "3770a5eccc1b08ef4ad3c44db01534c09a891bcd787ba5fcdbe4fe9d6cbaadf6",
+    "E4": "2d7a047a6f1e6fab7a03d4d1bfd23835ff6b7347b015607c3a74b0ad8938d260"
+  },
+  "val_metrics": {
+    "E0": {
+      "precision": 0.7266390702305178,
+      "recall": 0.6438280198337548,
+      "f1": 0.6827315987550121,
+      "map50": 0.7095124144752221,
+      "map50_95": 0.45347548959605993
+    },
+    "C1": {
+      "precision": 0.7739963392312386,
+      "recall": 0.5731928009948641,
+      "f1": 0.6586293140238136,
+      "map50": 0.6808185383894159,
+      "map50_95": 0.4063571864514309
+    },
+    "E1": {
+      "precision": 0.5603904669258475,
+      "recall": 0.46620777913260725,
+      "f1": 0.5089788454941662,
+      "map50": 0.5187984520608531,
+      "map50_95": 0.30181727530371444
+    },
+    "E2": {
+      "precision": 0.7360864245000444,
+      "recall": 0.5937538188439291,
+      "f1": 0.6573032027472302,
+      "map50": 0.6773192745865769,
+      "map50_95": 0.42148856958463926
+    },
+    "E3": {
+      "precision": 0.7112237066841691,
+      "recall": 0.6545037156115792,
+      "f1": 0.6816858928897233,
+      "map50": 0.6980033225178486,
+      "map50_95": 0.4409833564591093
+    },
+    "E4": {
+      "precision": 0.6391966896490067,
+      "recall": 0.49728596538402986,
+      "f1": 0.5593812478786003,
+      "map50": 0.5627596823526334,
+      "map50_95": 0.34542508401062544
+    }
+  },
+  "test_inference_started": false
+}
