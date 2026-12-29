@@ -18,6 +18,7 @@ runs/
 
 # 本地数据库与模型权重文件
 records.db
+records.db-*
 *.pt
 *.pth
 *.onnx
