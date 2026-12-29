@@ -22,8 +22,8 @@ import campus_common as cc  # noqa: E402
 
 __all__ = ["build_labelimg_window", "launch_labelimg", "main"]
 
-_DEFAULT_BASE_PYTHON = Path(r"F:\CollegeStudy\python学\Python_tool\python.exe")
-_VENV_BOOT_SCRIPT = cc.REPO_ROOT / ".collab" / "phase0" / "venv_py_boot.py"
+_DEFAULT_BASE_PYTHON = Path(sys._base_executable)
+_VENV_BOOT_SCRIPT = cc.REPO_ROOT / "tools" / "venv_py_boot.py"
 
 
 def _validate_predefined(predef_path: Path) -> None:
@@ -312,7 +312,7 @@ def launch_labelimg(
     if not _VENV_BOOT_SCRIPT.is_file():
         raise FileNotFoundError(
             f"非沙箱引导脚本不存在：{_VENV_BOOT_SCRIPT}。"
-            "请检查 .collab/phase0/venv_py_boot.py。"
+            "请检查 tools/venv_py_boot.py。"
         )
 
     log_dir = cc.REPO_ROOT / ".cache" / "labelimg_logs"

@@ -48,6 +48,8 @@
 | 路径 | 说明 |
 | --- | --- |
 | `src/` | 核心代码（训练、评估、模型改进、推理与界面等） |
+| `tools/campus_pipeline/` | 校园照片入库、预标注、LabelImg 修框和批次确认 |
+| `AGENTS.md` | Codex 的项目工作说明 |
 | `configs/` | 数据与模型配置、数据划分清单 |
 | `tests/` | 单元测试与冒烟测试 |
 | `docs/results/` | 实验与冒烟测试证据 |
@@ -60,7 +62,6 @@
 - `weights/`：预训练与训练得到的权重
 - `runs/`：训练与推理输出
 - `.cache/`：pip / torch / ultralytics 本地缓存
-- `.collab/`：协作桥本地状态
 
 ## 环境安装与复现步骤
 

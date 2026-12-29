@@ -1,6 +1,6 @@
 """方案 A 校园批次闭环脚本的 pytest 单元测试。
 
-仅测试 ``.collab/campus_pipeline/`` 下的脚本，使用临时目录作为
+仅测试 ``tools/campus_pipeline/`` 下的脚本，使用临时目录作为
 ``sandbox_root``，不触碰真实 ``datasets/``、不访问网络。
 """
 
@@ -18,7 +18,7 @@ import pytest
 from PIL import Image, ImageOps
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS_DIR = REPO_ROOT / ".collab" / "campus_pipeline"
+SCRIPTS_DIR = REPO_ROOT / "tools" / "campus_pipeline"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
@@ -606,12 +606,12 @@ def test_labelimg_launch_command_uses_venv_boot(work_dir, monkeypatch):
     )
 
     assert info["pid"] == 424242
-    assert "gs_venv_launcher" not in info["python_exe"]
+    assert Path(info["python_exe"]) == Path(sys._base_executable)
 
     cmd = info["launch_command"]
     assert calls[0][0] == cmd
     assert "-S" in cmd
-    assert any(str(part).endswith("venv_py_boot.py") for part in cmd)
+    assert str(REPO_ROOT / "tools" / "venv_py_boot.py") in cmd
     assert any("start_labelimg.py" in str(part) for part in cmd)
     assert "--predefined" in cmd
 

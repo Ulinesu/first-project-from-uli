@@ -10,8 +10,7 @@
                      yolov5_reference 则原样合并保留，不删除旧文件）。
 
 说明：
-- 每次运行都会生成全新唯一的 run_id 目录，绝不删除旧目录/旧文件（适配 DSH
-  Windows 沙箱删除静默无效的实测限制）。
+- 每次运行都会生成全新唯一的 run_id 目录，绝不删除旧目录/旧文件。
 - 合成数据放 ``.cache/smoke_data/<run_id>/``，训练输出放
   ``runs/phase0_smoke/exp_<run_id>/<group_name>/``，日志放
   ``runs/phase0_smoke/logs/<name>_<run_id>.log``。
@@ -456,8 +455,7 @@ def prepare_ultralytics_label_caches(smoke_yaml: Path, smoke_root: Path) -> list
     """预生成 Ultralytics 标准 labels/{train,val}.cache，规避沙箱命名管道限制。
 
     背景：Ultralytics 8.3.253 的 ``YOLODataset.cache_labels()`` 使用
-    ``multiprocessing.pool.ThreadPool``，在 Windows 下会创建命名管道；DSH
-    workspace-write 沙箱禁止打开命名管道，导致 ``WinError 5 拒绝访问``。
+    ``multiprocessing.pool.ThreadPool``，在 Windows 下会创建命名管道。在禁止命名管道的环境里会出现 ``WinError 5 拒绝访问``。
     这里使用 Ultralytics 自己的 ``verify_image_label`` / ``get_hash`` /
     ``DATASET_CACHE_VERSION`` 串行扫描合成标签（仅 20+8 张图），生成与官方
     ``cache_labels`` 完全同格式、同哈希的 ``*.cache``，使 ``get_labels()``
@@ -928,7 +926,7 @@ def _y5_compat_prelude(y5_root_posix: str, patch_pool: bool = False) -> str:
     - 项目 .venv 未安装 IPython / tqdm：提供最小 in-process 桩；
     - 关闭 YOLOv5_AUTOINSTALL，避免 check_requirements 触发 pip install；
     - patch_pool=True 时把 utils.dataloaders.Pool 替换为串行等价实现，规避
-      DSH Windows 沙箱禁止命名管道导致 multiprocessing.Pool 报 WinError 5。
+      Windows 命名管道受限时 multiprocessing.Pool 触发的 WinError 5。
     """
     lines = [
         "import os, sys, types, importlib.machinery as _im\n",

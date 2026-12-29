@@ -180,7 +180,7 @@ datasets/
 
 ## 6. 全流程实操命令（子命令名与参数名均已逐一对照源码核对）
 
-以下命令在项目根目录 `F:\ai ProDuct\gabage-sorting` 下执行，示例用 `python` 指代项目可用的 Python 解释器（本机若直接运行 `.venv\Scripts\python.exe` 被杀毒沙箱组件 `aiep_sbox.dll` 拦截，可用项目引导方式 `& 'F:\CollegeStudy\python学\Python_tool\python.exe' -S '.collab\phase0\venv_py_boot.py' -m ...` 替代命令开头的 `python -m ...`）。
+以下命令均从项目根目录运行，`python` 指项目的 `.venv\Scripts\python.exe`。
 
 ### 6.1 预标注草稿生成（模型推理真实加载 `weights/prelabel.pt`）
 
@@ -288,7 +288,7 @@ python -m src.data_pipeline export `
 ### 7.1 为什么日常要用“按批次闭环 + EXIF 先转正”
 
 1. **手机竖拍 EXIF 方向陷阱**：`predict_with_yolo`（Ultralytics `imread` → `cv2.imdecode(..., IMREAD_COLOR)`）会自动按 EXIF 转正像素，而 `run_prelabel` 只是原样 `shutil.copy2` 图片；LabelImg（Qt5 `QImage`）默认**不按 EXIF 旋转**。若直接把带 EXIF orientation=6/8 的手机原图丢进 `campus_raw`，LabelImg 里看到的方向和模型预测/后续训练读图的方向会差 90°。
-   - `.collab/campus_pipeline/import_photos.py` 在入库前统一处理：无 EXIF 旋转的原图**直接字节复制（零重压缩）**；带旋转标记的用 `ImageOps.exif_transpose` 物理转正后高质量存 JPG 并去掉方向标签；HEIC 自动转 JPG。这样 OpenCV、YOLO、LabelImg 看到完全一致的像素。
+   - `tools/campus_pipeline/import_photos.py` 在入库前统一处理：无 EXIF 旋转的原图**直接字节复制（零重压缩）**；带旋转标记的用 `ImageOps.exif_transpose` 物理转正后高质量存 JPG 并去掉方向标签；HEIC 自动转 JPG。这样 OpenCV、YOLO、LabelImg 看到完全一致的像素。
 2. **预填草稿框后的“漏审误确认”陷阱**：LabelImg 只有保存目录（Save Dir）里已有 `<stem>.txt` 才会在打开图片时显示草稿框；但 `import_review` 也只认 `<review_dir>/labels/<stem>.txt` 存在与否，一旦加 `--mark-confirmed` 就会把里面有 `.txt` 的行全标 `confirmed`。
    - 因此脚本把**原始草稿留档**（`datasets/campus_prelabel/<批次>/`，永不改动）与**修框工作区**（`datasets/campus_review/<批次>/labels/`，预填草稿 `.txt` 供 LabelImg 显示）分开；**只有你本人明确说“这一批修完了”后才运行 `confirm_batch.py`**，个别跳过/不要的图片用 `--exclude-stems` 剔除后再确认，绝不靠 `.txt` 是否存在替你猜有没有审过。
 
@@ -303,34 +303,33 @@ datasets/
   manifests/campus_batches/<批次>/             # 该批确认清单 campus_confirmed.csv 与独立 reviewed_labels/ 快照
 ```
 
-### 7.3 对小文的两句话操作（主代理自动执行脚本）
+### 7.3 通过 Codex 操作校园批次
 
-- **拍完一批**：把图放进 `datasets/campus_inbox/<YYYYMMDD_地点_场景时段>/`，对豆包说 **“入库并预标注 `<批次名>`”**（或主代理代为调用 `import_photos.py` + `prepare_prelabel.py`）：
+- **拍完一批**：把图放进 `datasets/campus_inbox/<YYYYMMDD_地点_场景时段>/`，对 Codex 说 **“入库并预标注 `<批次名>`”**（Codex 会调用 `import_photos.py` + `prepare_prelabel.py`）：
   - 自动校验批次目录名、转正/转格式入库 `campus_raw`、核对 `weights/prelabel.pt` sha256 锁定指纹、GPU `conf=0.10` 预标注、预填修框目录与两处 `classes.txt`，并自动打开 LabelImg（强制 YOLO 格式、勾选自动保存，Save Dir 指向 `campus_review/<批次>/labels`）。
   - 修框脚本**只补缺、不覆盖**已存在的 `.txt`，重复执行不会冲掉你改到一半的框。
   - LabelImg 已内置防污染守卫：只用预定义下拉框的四个类别（`recyclable=0, hazardous=1, kitchen=2, other=3`），若手动输入新类别导致类别表超出固定 4 类，脚本会拒绝保存并在状态栏提示，避免写乱类别下标；修框目录检测到 `.xml` 时拒绝启动确认。正常点右上角 X 关闭窗口即可（已修复上游 settings 保存崩溃问题）。
-- **修完一批**：确认 LabelImg 左下角为 `YOLO`、每张都人工过目并按 `Ctrl+S` 保存后，对豆包说 **“`<批次名>` 修完了”**（如有没审/不要的图片顺带报文件名）：
-  - 主代理运行 `confirm_batch.py`：校验 `classes.txt` 与标签格式 → 剔除 `--exclude-stems`（若有）→ `import_review(..., mark_confirmed=True, confirmed_by='杨佳文')` → 校验 `eligible_for_export` 7 键报告（`eligible == 确认行数`、`rejected_not_confirmed == 0`、`rejected_invalid_label == 0`）→ 打印累计进度与四类缺口看板（不提前生成正式 `docs/results/dataset_stats.csv`）。
+- **修完一批**：确认 LabelImg 左下角为 `YOLO`、每张都人工过目并按 `Ctrl+S` 保存后，对 Codex 说 **“`<批次名>` 修完了”**（如有没审/不要的图片顺带报文件名）：
+  - Codex 运行 `confirm_batch.py`：校验 `classes.txt` 与标签格式 → 剔除 `--exclude-stems`（若有）→ `import_review(..., mark_confirmed=True, confirmed_by='杨佳文')` → 校验 `eligible_for_export` 7 键报告（`eligible == 确认行数`、`rejected_not_confirmed == 0`、`rejected_invalid_label == 0`）→ 打印累计进度与四类缺口看板（不提前生成正式 `docs/results/dataset_stats.csv`）。
 
 ### 7.4 手工命令备查（供脱离主会话时人工执行）
 
-在仓库根目录用“基础 Python + `venv_py_boot.py`”非沙箱方式运行（绕开豆包外层对工作区 `.venv\Scripts\python.exe` 注入的 `aiep_sbox` 限制，同时让 Qt 正确加载 `.venv` 包；注意不要用旧的 `gs_venv_launcher` 启动 LabelImg，实测其会在 `QApplication` 初始化挂死）：
+在项目根目录使用 Windows PowerShell 运行。
 
 ```powershell
-$pyBase = 'F:\CollegeStudy\python学\Python_tool\python.exe'
-$boot = '.collab\phase0\venv_py_boot.py'
+$python = '.\.venv\Scripts\python.exe'
 # 1) 入库转正（把 --batch 换成你的批次目录名；也可 --src 指定外部暂存目录）
-& $pyBase -B -S $boot .collab/campus_pipeline/import_photos.py --batch 20261229_一食堂_午餐桌面
+& $python -B tools/campus_pipeline/import_photos.py --batch 20261229_一食堂_午餐桌面
 # 2) 预标注 + 备修框目录 + 打开 LabelImg（加 --no-gui 可只准备不弹窗）
-& $pyBase -B -S $boot .collab/campus_pipeline/prepare_prelabel.py --batch 20261229_一食堂_午餐桌面
+& $python -B tools/campus_pipeline/prepare_prelabel.py --batch 20261229_一食堂_午餐桌面
 # 3) 修完后确认（如有跳过图片，追加 --exclude-stems IMG_0005 IMG_0012）
-& $pyBase -B -S $boot .collab/campus_pipeline/confirm_batch.py --batch 20261229_一食堂_午餐桌面
+& $python -B tools/campus_pipeline/confirm_batch.py --batch 20261229_一食堂_午餐桌面
 ```
 
 若修框中途关掉了 LabelImg，想单独重新打开某批继续修框（双击或命令行均可，记得不要顺手把图片目录改到别的批次）：
 
 ```powershell
-& .\.collab\campus_pipeline\start_labelimg.cmd ".\datasets\campus_prelabel\20261229_一食堂_午餐桌面\images" ".\datasets\campus_review\20261229_一食堂_午餐桌面\labels"
+& .\tools\campus_pipeline\start_labelimg.cmd ".\datasets\campus_prelabel\20261229_一食堂_午餐桌面\images" ".\datasets\campus_review\20261229_一食堂_午餐桌面\labels"
 ```
 
 确认时如果想把之前排除的图片补审回来，在 `confirm_batch.py` 后加 `--unexclude-stems <图片stem>`；被排除过的图片一旦写入 `state.json` 会**跨次保持排除**，不会因为你下次没加 `--exclude-stems` 就悄悄混进确认清单。

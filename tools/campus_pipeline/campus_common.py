@@ -24,7 +24,6 @@ __all__ = [
     "CLASSES_TEXT",
     "CONFIRMED_BY_DEFAULT",
     "CONF_DEFAULT",
-    "NON_SANDBOX_PYTHON",
     "IMAGE_EXTS",
     "HEIC_EXTS",
     "STATE_FILENAME",
@@ -40,7 +39,6 @@ __all__ = [
     "write_manifest_rows",
 ]
 
-# .collab/campus_pipeline/campus_common.py -> parents[2] 即仓库根目录
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 VENV_SP: Path = REPO_ROOT / ".venv" / "Lib" / "site-packages"
 DEPS_DIR: Path = REPO_ROOT / ".cache" / "campus_tools_pydeps"
@@ -50,9 +48,6 @@ CLASSES: list[str] = ["recyclable", "hazardous", "kitchen", "other"]
 CLASSES_TEXT: str = "recyclable\nhazardous\nkitchen\nother\n"
 CONFIRMED_BY_DEFAULT: str = "杨佳文"
 CONF_DEFAULT: float = 0.10
-NON_SANDBOX_PYTHON: Path = Path(
-    r"C:\Users\须尽欢\AppData\Local\Temp\gs_venv_launcher\Scripts\python.exe"
-)
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 HEIC_EXTS = {".heic", ".heif"}
 STATE_FILENAME = "state.json"
