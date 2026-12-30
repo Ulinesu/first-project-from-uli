@@ -17,7 +17,7 @@ from PyQt5.QtGui import QColor, QFont, QFontDatabase, QImage, QPainter, QPen, QP
 from PyQt5.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QDoubleSpinBox, QFileDialog,
     QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QMainWindow,
-    QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTableWidget, QScrollArea, QMenu,
+    QPushButton, QSlider, QSizePolicy, QSplitter, QStackedWidget, QTableWidget, QScrollArea, QMenu,
     QTableWidgetItem, QVBoxLayout, QWidget, QAbstractItemView,
 )
 
@@ -481,6 +481,39 @@ class DetectionPage(QWidget):
             vision.addWidget(frame)
         vision.setSizes([450, 450])
         spread_layout.addWidget(vision, 1)
+        # Media controls live immediately under the two previews, never in the
+        # summary table. Numbers refer to *displayed* frames, not decoder offsets.
+        self.media_strip = QFrame()
+        self.media_strip.setObjectName("settingsCard")
+        media = QHBoxLayout(self.media_strip)
+        media.setContentsMargins(12, 8, 12, 8)
+        media.setSpacing(8)
+        self.video_controls = QWidget()
+        transport = QHBoxLayout(self.video_controls)
+        transport.setContentsMargins(0, 0, 0, 0)
+        transport.setSpacing(8)
+        self.pause_btn = button("暂停")
+        self.prev_btn = button("上一帧")
+        self.next_btn = button("下一帧")
+        self.timeline = QSlider(Qt.Horizontal)
+        self.timeline.setAccessibleName("视频帧进度")
+        self.timeline.setToolTip("拖动时冻结画面；松开后定位并保持暂停。也可用方向键选帧。")
+        self.timeline.setRange(1, 1)
+        self.timeline.setSingleStep(1)
+        self.frame_label = label("— / — 帧", "field")
+        self.frame_label.setWordWrap(False)
+        for control in (self.pause_btn, self.prev_btn, self.timeline, self.next_btn, self.frame_label):
+            transport.addWidget(control, int(control is self.timeline))
+        media.addWidget(self.video_controls, 1)
+        media.addWidget(self.snapshot_btn)
+        spread_layout.addWidget(self.media_strip)
+        self.media_strip.hide()
+        self.pause_btn.clicked.connect(host.toggle_video_pause)
+        self.prev_btn.clicked.connect(lambda: host.step_video(-1))
+        self.next_btn.clicked.connect(lambda: host.step_video(1))
+        self.timeline.sliderPressed.connect(host.begin_video_drag)
+        self.timeline.valueChanged.connect(host.video_slider_changed)
+        self.timeline.sliderReleased.connect(host.end_video_drag)
         outer.addWidget(spread)
         self.result_anchor = section_title("02", "检测结果与投放建议", "查看当前输入的目标与处理速率")
         outer.addWidget(self.result_anchor)
@@ -501,7 +534,6 @@ class DetectionPage(QWidget):
         self.status = label("尚未检测", "status")
         result_header.addWidget(self.status, 1)
         result_header.addWidget(self.save_img_btn)
-        result_header.addWidget(self.snapshot_btn)
         detail_layout.addLayout(result_header)
         self.details = table(["类别", "置信度", "坐标(px)", "投放建议"], wrapped=True,
                              empty="暂无检测目标 · 识别后查看投放建议")
@@ -995,6 +1027,7 @@ class MainWindow(QMainWindow):
         self.worker = None
         self.last_result = None
         self.saved_frames = set()
+        self._reset_video()
         self.manual_models = []
         self._close_pending = False
 
@@ -1230,6 +1263,111 @@ class MainWindow(QMainWindow):
         return self._start(Job(mode, (model,), tuple(sources), self.detection.conf.value(),
                                self.detection.device.currentData()))
 
+    def _reset_video(self):
+        self._video_epoch = 0
+        self._video_total = 0
+        self._video_seekable = False
+        self._video_paused = self._video_dragging = self._video_stopping = False
+        self._video_pending = None
+
+    def _current_video(self):
+        return self.worker is not None and self.worker.job.mode == "video" and not self._video_stopping
+
+    def _displayed_video_index(self):
+        p = self.last_result
+        return p["frame_index"] if p and p["source_type"] == "video" else 0
+
+    def _sync_video_controls(self):
+        d = self.detection
+        index = self._displayed_video_index()
+        active = self._current_video() and bool(index)
+        seekable = active and self._video_seekable
+        pending = self._video_pending is not None or self._video_dragging
+        selected = self._video_pending if self._video_pending is not None else index
+        d.pause_btn.setText("继续" if self._video_paused else "暂停")
+        d.pause_btn.setEnabled(active and not pending)
+        d.timeline.setEnabled(seekable)
+        d.prev_btn.setEnabled(seekable and not self._video_dragging and selected > 1)
+        d.next_btn.setEnabled(seekable and not self._video_dragging and selected < self._video_total)
+        blocked = d.timeline.blockSignals(True)
+        try:
+            d.timeline.setRange(1, max(1, self._video_total))
+            if not self._video_dragging:
+                d.timeline.setValue(max(1, selected))
+        finally:
+            d.timeline.blockSignals(blocked)
+        total = str(self._video_total) if self._video_total else "未知"
+        text = f"{index or '—'} / {total} 帧"
+        if pending:
+            target = d.timeline.sliderPosition() if self._video_dragging else selected
+            text += f"  → {target}"
+        d.frame_label.setText(text)
+        # Until the actual selected bitmap + inference arrive as one payload,
+        # nothing under the thumb is eligible to save.
+        if index and self.last_result:
+            d.snapshot_btn.setEnabled(not pending and not self._video_stopping)
+            d.save_img_btn.setEnabled(not pending and not self._video_stopping
+                                      and self.last_result["result"].get("annotated") is not None)
+
+    def video_metadata(self, total):
+        if self.sender() is not self.worker or not self._current_video():
+            return
+        self._video_total = total
+        self._video_seekable = total > 0
+        self._sync_video_controls()
+
+    def toggle_video_pause(self):
+        index = self._displayed_video_index()
+        if not self._current_video() or not index or self._video_dragging or self._video_pending is not None:
+            return
+        self._video_paused = not self._video_paused
+        target = None if self._video_paused else index + 1
+        self._video_epoch = self.worker.video_command(paused=self._video_paused, target=target)
+        self._sync_video_controls()
+        self.report_progress("视频已暂停。" if self._video_paused else "继续顺序播放。")
+
+    def begin_video_drag(self):
+        if not self._current_video() or not self._video_seekable or not self._displayed_video_index():
+            return
+        self._video_dragging = self._video_paused = True
+        self._video_pending = None
+        self._video_epoch = self.worker.video_command(paused=True)
+        self._sync_video_controls()
+        self.report_progress("画面已冻结；松开滑块以定位目标帧。")
+
+    def video_slider_changed(self, value):
+        if self._video_dragging:
+            self._sync_video_controls()
+        else:
+            self._seek_video(value)  # keyboard or groove click
+
+    def end_video_drag(self):
+        if self._video_dragging:
+            self._video_dragging = False
+            self._seek_video(self.detection.timeline.sliderPosition())
+
+    def step_video(self, delta):
+        index = self._video_pending if self._video_pending is not None else self._displayed_video_index()
+        if index and not self._video_dragging:
+            self._seek_video(index + delta)
+
+    def _seek_video(self, index):
+        if not self._current_video() or not self._video_seekable or not self._displayed_video_index():
+            return
+        target = max(1, min(index, self._video_total))
+        self._video_paused, self._video_pending = True, target
+        self._video_epoch = self.worker.video_command(paused=True, target=target)
+        self._sync_video_controls()
+        self.report_progress(f"正在定位第 {target} 帧…")
+
+    def video_seek_error(self, epoch, message):
+        if self.sender() is not self.worker or not self._current_video() or epoch != self._video_epoch:
+            return
+        self._video_pending = None
+        self._video_seekable = False
+        self._sync_video_controls()
+        self.report_progress(message)
+
     def start_images(self, paths, mode="image"):
         return self._detection_job(mode, tuple(str(p) for p in paths))
 
@@ -1254,7 +1392,12 @@ class MainWindow(QMainWindow):
         if job.device == "0" and tracked_training_active(self.root):
             self.report_error("本项目的顺序训练进程仍在运行。请使用 CPU，避免占用训练 GPU。")
             return False
-        self.worker = InferenceThread(job, self.detector_factory, self.capture_factory, self)
+        self.worker = InferenceThread(job, self.detector_factory, self.capture_factory, self,
+                                      sync_video=job.mode == "video")
+        if job.mode != "compare":
+            self._reset_video()
+            self.detection.media_strip.setVisible(job.mode in {"video", "camera"})
+            self.detection.video_controls.setVisible(job.mode == "video")
         self.detection.set_busy(True)
         self.compare.set_busy(True)
         self.detection.stop_btn.setEnabled(job.mode != "compare")
@@ -1269,6 +1412,10 @@ class MainWindow(QMainWindow):
             self.detection.reset_metrics()
             fill_table(self.detection.details, [])
             self.detection.status.setText("正在运行…")
+        if job.mode == "video":
+            self._sync_video_controls()
+            self.worker.video_opened.connect(self.video_metadata)
+            self.worker.video_seek_failed.connect(self.video_seek_error)
         self.worker.result_ready.connect(self.receive_result)
         self.worker.progress.connect(self.report_progress)
         self.worker.failed.connect(self.report_error)
@@ -1285,11 +1432,23 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"错误：{message}", 15000)
 
     def receive_result(self, payload):
+        if payload["source_type"] == "video":
+            if (self.sender() is not self.worker or not self._current_video()
+                    or payload["video_epoch"] != self._video_epoch or self._video_dragging
+                    or (self._video_pending is not None and payload["frame_index"] != self._video_pending)):
+                return
+            was_seeking = self._video_pending is not None
+            self._video_pending = None
         if payload["source_type"] == "compare":
             self.compare.show_result(payload)
             return
         self.last_result = payload
         self.detection.show_result(payload)
+        if payload["source_type"] == "video":
+            self._sync_video_controls()
+            self.worker.video_presented(payload["video_epoch"], payload["frame_index"])
+            if was_seeking:
+                self.report_progress(f"已定位第 {payload['frame_index']} 帧，保持暂停。")
         if payload["source_type"] in {"image", "batch"}:
             try:
                 self.store.save(payload)
@@ -1298,6 +1457,9 @@ class MainWindow(QMainWindow):
 
     def stop_job(self):
         if self.worker is not None:
+            if self.worker.job.mode == "video":
+                self._video_stopping = True
+                self._sync_video_controls()
             self.worker.stop()
             self.report_progress("正在停止，请等待当前帧/推理结束…")
             self.detection.stop_btn.setEnabled(False)
@@ -1314,6 +1476,10 @@ class MainWindow(QMainWindow):
         if self.last_result:
             self.detection.save_img_btn.setEnabled(self.last_result["result"].get("annotated") is not None)
             self.detection.snapshot_btn.setEnabled(self.last_result["source_type"] in {"video", "camera"})
+        if finished.job.mode == "video":
+            self._video_pending = None
+            self._video_dragging = self._video_paused = self._video_stopping = False
+            self._sync_video_controls()  # final displayed result remains recordable after EOF
         if finished.outcome == "completed":
             self.report_progress("任务已完成")
         elif finished.outcome == "stopped":
@@ -1328,7 +1494,12 @@ class MainWindow(QMainWindow):
         payload = self.last_result
         if payload is None or payload["source_type"] not in {"video", "camera"}:
             return
-        key = (payload["source"], payload["frame_index"], payload["created_at"])
+        if payload["source_type"] == "video" and (
+                self._video_dragging or self._video_pending is not None or self._video_stopping):
+            return
+        # Set is reset for each new media job. Re-seeking the same ordinal may
+        # yield a different prediction timestamp but must not create a second row.
+        key = (payload["source_type"], payload["source"], payload["frame_index"])
         if key in self.saved_frames:
             self.report_progress("当前帧已记录，避免重复保存。")
             return
@@ -1343,6 +1514,9 @@ class MainWindow(QMainWindow):
 
     def save_image(self):
         payload = self.last_result
+        if payload and payload["source_type"] == "video" and (
+                self._video_dragging or self._video_pending is not None or self._video_stopping):
+            return
         if payload is None or payload["result"].get("annotated") is None:
             return
         # User chooses location; inference never automatically stores original photos.

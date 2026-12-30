@@ -303,3 +303,321 @@ def test_editorial_sections_fit_and_remain_interactive(tmp_path, qapp, size):
     finally:
         w.close()
         qapp.processEvents()
+
+
+# Local-file transport: actual MJPG bytes, per-frame pixel identity and temporary
+# SQLite records. No physical camera, real checkpoint, training or user database.
+def _video_until(app, predicate, message):
+    deadline = time.monotonic() + 8
+    while not predicate() and time.monotonic() < deadline:
+        app.processEvents()
+        QTest.qWait(3)
+    assert predicate(), message
+
+
+class _FrameDetector:
+    def __init__(self, gates):
+        self.gates = gates
+
+    def predict(self, image, conf=None):
+        # Each fixture frame has a unique grayscale index; deliberately do not
+        # infer its identity from OpenCV's cursor nor from the GUI's frame label.
+        index = round(float(image.mean()) / 12)
+        gate = self.gates.pop(index, None)  # block one chosen in-flight inference
+        if gate is not None:
+            entered, release = gate
+            entered.set()
+            assert release.wait(8), "test failed to release controlled inference"
+        drawn = image.copy()
+        drawn[0:8, 0:8] = (0, 0, 200 + index)
+        return {
+            "status": "ok", "message": f"marker:{index}", "need_review": False, "annotated": drawn,
+            "detections": [{"cls": 0, "en": "recyclable", "zh": "可回收物", "conf": .9,
+                            "bbox": [index, 2, index + 12, 24], "advice": "临时夹具"}],
+        }
+
+
+class _ObservedCapture:
+    def __init__(self, source, mode, calls):
+        import threading
+        self.device = cv2.VideoCapture(str(source))
+        self.mode, self.calls = mode, calls
+        self.released = False
+        self.did_seek = False
+        self.after_seek_read = False
+        self.calls.append(("open", threading.get_ident()))
+
+    def mark(self, op):
+        import threading
+        self.calls.append((op, threading.get_ident()))
+
+    def isOpened(self):
+        return self.device.isOpened()
+
+    def get(self, key):
+        self.mark("get")
+        if key == cv2.CAP_PROP_FRAME_COUNT and self.mode == "unknown":
+            return float("nan")
+        value = self.device.get(key)
+        if self.mode == "wrong-after" and self.after_seek_read and key == cv2.CAP_PROP_POS_FRAMES:
+            return value - 1
+        return value
+
+    def set(self, key, value):
+        self.mark("seek")
+        self.did_seek, self.after_seek_read = True, False
+        if self.mode in {"reject", "wrong-before"}:
+            self.device.set(key, 2)  # even a failed set can have moved the decoder!
+            return self.mode == "wrong-before"
+        return self.device.set(key, value)
+
+    def read(self):
+        self.mark("read")
+        out = self.device.read()
+        self.after_seek_read = self.did_seek
+        return out
+
+    def release(self):
+        self.mark("release")
+        self.released = True
+        self.device.release()
+
+
+@pytest.fixture
+def video_fixture(tmp_path, qapp):
+    from contextlib import contextmanager
+    import threading
+    path = tmp_path / "transport.avi"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 8, (96, 64))
+    assert writer.isOpened(), "This test requires a working local OpenCV MJPG encoder"
+    try:
+        for idx in range(1, 13):
+            writer.write(np.full((64, 96, 3), idx * 12, dtype=np.uint8))
+    finally:
+        writer.release()
+    weights = tmp_path / "weights"
+    weights.mkdir()
+    (weights / "E0_best.pt").write_bytes(b"synthetic mock model")
+
+    @contextmanager
+    def open_window(size=(1320, 830), *, mode="normal", gates=None):
+        gates = gates or {}
+        cleanup_gates = list(gates.values())
+        calls, captures = [], []
+        def factory(source):
+            cap = _ObservedCapture(source, mode, calls)
+            captures.append(cap)
+            return cap
+        def detector(*_):
+            return _FrameDetector(gates)
+
+        w = MainWindow(repo_root=tmp_path, database=tmp_path / "only-test.db",
+                       capture_factory=factory, detector_factory=detector)
+        try:
+            w.resize(*size)
+            w.show()
+            qapp.processEvents()
+            assert w.start_media("video", str(path))
+            _video_until(qapp, lambda: w._displayed_video_index() >= 1, "first video frame not displayed")
+            yield w, calls, captures
+        finally:
+            for _, release in cleanup_gates:
+                release.set()
+            if w.worker is not None:
+                w.stop_job()
+                wait_window(w, qapp)
+            w.close()
+            qapp.processEvents()
+            assert captures and all(cap.released for cap in captures)
+            assert {thread for _, thread in calls}.isdisjoint({threading.get_ident()})
+    return open_window
+
+
+def _shown(window, index):
+    page, payload = window.detection, window.last_result
+    assert payload["frame_index"] == index and payload["result"]["message"] == f"marker:{index}"
+    assert round(float(payload["original"].mean()) / 12) == index
+    assert round(page.original._stored.toImage().pixelColor(10, 10).red() / 12) == index
+    assert page.annotated._stored.toImage().pixelColor(2, 2).red() == 200 + index
+    assert page.details.item(0, 2).text().split(",")[0].strip(" (") == str(index)
+
+
+@pytest.mark.parametrize("size", [(1320, 830), (1024, 700)])
+def test_real_video_pause_scrub_step_snapshot_eof(video_fixture, qapp, size, monkeypatch):
+    from datetime import datetime as ActualTime, timedelta, timezone
+    from itertools import count
+    from src.app import jump_to
+    # Make duplicate seek predictions have different timestamps deterministically.
+    ticks = count()
+    class Clock:
+        @staticmethod
+        def now():
+            return ActualTime(2020, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=next(ticks))
+    monkeypatch.setattr("src.inference_worker.datetime", Clock)
+
+    with video_fixture(size) as (w, calls, _):
+        d = w.detection
+        d.pause_btn.click()
+        first = w._displayed_video_index()
+        assert d.pause_btn.text() == "继续" and 1 <= first < 9
+        assert d.timeline.maximum() == 12 and d.timeline.value() == first
+        jump_to(d, d.media_strip)
+        qapp.processEvents()
+        assert w.size().width() == size[0] and d.media_strip.isVisible()
+        view = d.scroller.viewport().rect()
+        for ctrl in (d.pause_btn, d.prev_btn, d.timeline, d.next_btn, d.frame_label, d.snapshot_btn):
+            assert view.contains(ctrl.mapTo(d.scroller.viewport(), ctrl.rect().center()))
+        assert d.timeline.width() >= 100
+
+        def seek(index):
+            d.timeline.setSliderDown(True)
+            d.timeline.setSliderPosition(index)
+            assert not d.snapshot_btn.isEnabled() and not d.save_img_btn.isEnabled()
+            d.timeline.setSliderDown(False)
+            _video_until(qapp, lambda: w._video_pending is None and w._displayed_video_index() == index,
+                         f"seek {index} did not present")
+            assert d.pause_btn.text() == "继续" and d.snapshot_btn.isEnabled()
+            _shown(w, index)
+
+        seek(8)
+        assert "8 / 12" in d.frame_label.text()
+        d.snapshot_btn.click()
+        run = w.store.list_runs()[0]
+        assert run["frame_index"] == 8 and run["message"] == "marker:8"
+        assert w.store.details(run["id"])[0]["x1"] == 8
+        d.prev_btn.click()
+        _video_until(qapp, lambda: w._displayed_video_index() == 7, "prev frame")
+        d.next_btn.click()
+        _video_until(qapp, lambda: w._displayed_video_index() == 8, "next frame")
+        assert w.last_result["created_at"] != run["created_at"]
+        d.snapshot_btn.click()
+        assert len(w.store.list_runs()) == 1
+        seek(1)
+        assert not d.prev_btn.isEnabled()
+        seek(12)
+        assert not d.next_btn.isEnabled()
+        d.pause_btn.click()
+        wait_window(w, qapp)
+        assert "已完成" in d.progress.text() and not d.timeline.isEnabled()
+        assert d.snapshot_btn.isEnabled()
+        d.snapshot_btn.click()
+        assert {r["frame_index"] for r in w.store.list_runs()} == {8, 12}
+        assert any(op == "seek" for op, _ in calls)
+
+
+def test_superseded_prediction_drag_and_exact_resume(video_fixture, qapp):
+    from threading import Event
+    from PyQt5.QtWidgets import QStyle, QStyleOptionSlider
+    gates = {n: (Event(), Event()) for n in (2, 5)}
+    second_enter, release_second = gates[2]
+    fifth_enter, release_fifth = gates[5]
+    with video_fixture(gates=gates) as (w, _, _):
+        d = w.detection
+        _video_until(qapp, second_enter.is_set, "second inference not in flight")
+        _shown(w, 1)
+        # Press the real slider handle; unlike tapping a button, this must freeze
+        # on press and must not submit a seek for intermediate thumb positions.
+        slider = d.timeline
+        opt = QStyleOptionSlider()
+        slider.initStyleOption(opt)
+        handle = slider.style().subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, slider)
+        QTest.mousePress(slider, Qt.LeftButton, pos=handle.center())
+        assert slider.isSliderDown() and w._video_dragging
+        slider.setSliderPosition(4)
+        slider.setSliderPosition(5)
+        assert w._video_pending is None and w._displayed_video_index() == 1
+        assert not d.snapshot_btn.isEnabled()
+        w.save_snapshot()
+        release_second.set()
+        QTest.mouseRelease(slider, Qt.LeftButton, pos=handle.center())
+        _video_until(qapp, fifth_enter.is_set, "release did not infer target frame")
+        assert w._video_pending == 5 and not d.save_img_btn.isEnabled()
+        w.save_snapshot()
+        assert not w.store.list_runs()
+        # Another command supersedes the still-in-flight prediction for 5.
+        d.next_btn.click()
+        assert w._video_pending == 6
+        release_fifth.set()
+        _video_until(qapp, lambda: w._displayed_video_index() == 6, "latest intent not shown")
+        _shown(w, 6)
+        d.snapshot_btn.click()
+        assert [(r["frame_index"], r["message"]) for r in w.store.list_runs()] == [(6, "marker:6")]
+        received = []
+        def displayed(p):
+            if w.last_result is p:
+                received.append((p["frame_index"], p["result"]["message"]))
+        w.worker.result_ready.connect(displayed)
+        d.pause_btn.click()
+        wait_window(w, qapp)
+        assert received == [(i, f"marker:{i}") for i in range(7, 13)]
+        assert len(w.store.list_runs()) == 1
+
+
+def test_already_queued_video_result_cannot_replace_paused_snapshot(video_fixture, qapp):
+    from threading import Event
+    entered, release = Event(), Event()
+    sent = Event()
+    with video_fixture(gates={2: (entered, release)}) as (w, _, _):
+        # Direct notification runs in the worker. Block only the test thread until
+        # frame two is definitely queued for the GUI, without processing that queue.
+        _video_until(qapp, entered.is_set, "second inference never entered")
+        def after_emit(payload):
+            if payload["frame_index"] == 2:
+                sent.set()
+        w.worker.result_ready.connect(after_emit, type=Qt.DirectConnection)
+        release.set()
+        assert sent.wait(5), "worker did not enqueue its result"
+        _shown(w, 1)
+        w.detection.pause_btn.click()
+        assert w._video_paused
+        qapp.processEvents()  # deliver the queued, now superseded frame
+        _shown(w, 1)
+        w.detection.snapshot_btn.click()
+        assert [(r["frame_index"], r["message"]) for r in w.store.list_runs()] == [(1, "marker:1")]
+
+
+@pytest.mark.parametrize("mode", ["unknown", "reject", "wrong-before", "wrong-after"])
+def test_unseekable_video_preserves_display_and_linear_resume(video_fixture, qapp, mode):
+    with video_fixture(mode=mode) as (w, calls, _):
+        d = w.detection
+        d.pause_btn.click()
+        index = w._displayed_video_index()
+        if mode == "unknown":
+            assert "/ 未知" in d.frame_label.text() and not d.timeline.isEnabled()
+        else:
+            d.timeline.setValue(9)
+            _video_until(qapp, lambda: "无法精确定位" in d.progress.text(), "no honest seek failure")
+            assert not d.timeline.isEnabled() and d.pause_btn.text() == "继续"
+            assert any(op == "seek" for op, _ in calls)
+        assert not d.prev_btn.isEnabled() and not d.next_btn.isEnabled()
+        _shown(w, index)
+        d.snapshot_btn.click()
+        assert w.store.list_runs()[0]["frame_index"] == index
+        shown = []
+        def observe(p):
+            if w.last_result is p:
+                shown.append((p["frame_index"], p["result"]["message"]))
+        w.worker.result_ready.connect(observe)
+        d.pause_btn.click()
+        wait_window(w, qapp)
+        assert shown == [(i, f"marker:{i}") for i in range(index + 1, 13)]
+        assert len(w.store.list_runs()) == 1
+
+
+@pytest.mark.parametrize("action", ["stop", "close"])
+def test_paused_video_stop_or_close_releases_capture(video_fixture, qapp, action):
+    with video_fixture() as (w, _, captures):
+        d = w.detection
+        d.pause_btn.click()
+        assert w._video_paused and not captures[0].released
+        if action == "stop":
+            d.stop_btn.click()
+        else:
+            w.close()
+        _video_until(qapp, lambda: w.worker is None and all(c.released for c in captures),
+                     "paused decoder did not wake and close")
+        if action == "close":
+            _video_until(qapp, lambda: not w.isVisible(), "deferred close not honored")
+        else:
+            assert "已停止" in d.progress.text() and not d.pause_btn.isEnabled()
+        assert not w.store.list_runs()
