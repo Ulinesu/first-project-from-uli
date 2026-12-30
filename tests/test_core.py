@@ -587,7 +587,8 @@ def test_cbam_checkpoint_child_process_deserialization(tmp_path):
         cwd=str(REPO_ROOT),
         env=env,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="backslashreplace",
         timeout=90,
     )
     if proc.returncode != 0 or "CHILD_OK" not in proc.stdout:
