@@ -2,6 +2,7 @@
 import csv
 import json
 import math
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -111,11 +112,30 @@ def summarize(records, confirmed, groups, errors):
                 error_count=sum(errors.values()), errors=dict(errors))
 
 
-def audit(root):
+def _collection_fields(row, batch_name):
+    # Extra build prerequisites for the per-batch campus workflow, not the legacy audit.
+    errors = Counter()
+    if (row.get("source") != "campus"
+            or row.get("source_label_origin") not in {"human_manual", "model_prelabel_human_reviewed"}):
+        errors["invalid_campus_provenance"] += 1
+    if row.get("group_id") != f"campus/{batch_name}":
+        errors["batch_group_mismatch"] += 1
+    if not re.fullmatch(r"[0-9a-fA-F]{16}", row.get("phash") or ""):
+        errors["invalid_phash"] += 1
+    if not (row.get("rel_path") or "").strip():
+        errors["missing_rel_path"] += 1
+    return errors
+
+
+def audit(root, *, collection=False):
     manifests = sorted(Path(root).glob("*/campus_confirmed.csv"))
     global_errors = Counter()
     global_groups = defaultdict(list)
     batches = []
+    first_batch = {}
+    repeated_across_batches = set()
+    declared_repeats = valid_batch_count = 0
+    dates, locations = set(), set()
     if not manifests:
         global_errors["missing_manifests"] += 1
     for ordinal, manifest in enumerate(manifests, 1):
@@ -135,7 +155,25 @@ def audit(root):
         except (OSError, UnicodeError, csv.Error):
             errors["unreadable_manifest"] += 1
         confirmed = sum(row.get("review_status") == "confirmed" for row in rows)
+        batch_name = manifest.parent.name
+        named = False
+        if collection:
+            try:
+                cc.validate_batch_name(batch_name)
+                named = True
+            except ValueError:
+                errors["invalid_batch_name"] += 1
         for row in rows:
+            if collection and row.get("review_status") == "confirmed":
+                errors.update(_collection_fields(row, batch_name))
+                declared = (row.get("sha256") or "").strip().lower()
+                if re.fullmatch(r"[0-9a-f]{64}", declared):
+                    if declared in first_batch:
+                        declared_repeats += 1
+                        if first_batch[declared] != ordinal:
+                            repeated_across_batches.add(declared)
+                    else:
+                        first_batch[declared] = ordinal
             try:
                 digest, boxes = validate(row, manifest.parent)
             except (OSError, UnicodeError, RuntimeError):
@@ -151,11 +189,22 @@ def audit(root):
                 continue
             groups[digest].append(boxes)
             global_groups[digest].append(boxes)
+        if collection and named and groups:
+            valid_batch_count += 1
+            date, location, _ = batch_name.split("_", 2)
+            dates.add(date)
+            locations.add(location)
         batches.append(dict(batch=ordinal, **summarize(len(rows), confirmed, groups, errors)))
         global_errors.update(errors)
     overall = summarize(sum(b["records"] for b in batches),
                         sum(b["confirmed"] for b in batches), global_groups, global_errors)
-    return dict(batches=len(batches), per_batch=batches, **overall)
+    result = dict(batches=len(batches), per_batch=batches, **overall)
+    if collection:
+        result["collection"] = dict(
+            batches=valid_batch_count, dates=len(dates), locations=len(locations),
+            duplicate_records=declared_repeats, cross_batch_digests=len(repeated_across_batches),
+        )
+    return result
 
 
 def main(root=None):

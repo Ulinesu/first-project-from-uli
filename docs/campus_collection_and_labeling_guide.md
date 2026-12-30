@@ -2,7 +2,7 @@
 
 > 适用范围：本科毕业设计《基于深度学习的校园垃圾分类识别系统的设计与实现》阶段 1 数据集构建。
 > 分类标准基线：`GB/T 19095—2019` 与上海市生活垃圾分类现行口径（沪绿容〔2024〕278 号指引及市绿化市容局公开问答）。
-> **真实性底线（务必先读）**：本手册描述的是工具链的使用规范。工具链就绪不等于真实数据闭环已完成。截至阶段 1 当前状态，仓库内**尚无任何真实校园实拍数据入库**，也**没有**正式的真实数据集统计文件 `docs/results/dataset_stats.csv`。任何论文表格、图、正文中出现的样本量、框数、划分比例、mAP/准确率等指标，都必须来自真实数据在真实划分上的运行结果，严禁用测试夹具或合成自检数据冒充实测成果。
+> **真实性底线**：本机已有按批入库、人工确认与冻结快照的工作流。批次、有效图片、标签风险和缺口随采集而变；请从项目根运行 §7.4 的只读检查，不以手册中的固定数字代替本机清单。已确认不等于已切分或已评估。论文中的样本量、框数、划分与精度须引用相应真实清单或评估结果；公开集结果、测试夹具与校园实测不能混用。
 
 ---
 
@@ -71,6 +71,8 @@
   - **构图与目标尺度**：近景单品（看包装细节与文字）、中景多品混放（2–5 个物品同框）、少量远景（模拟监控或远距离识别），适当加入少量轻度遮挡与不同光照（顺光/逆光/室内灯光）。
   - **负样本/背景少量保留**：可以拍少量不含四类垃圾的干净背景图（例如干净的空桌面、地面、未投放垃圾的桶盖）作为困难负样本素材，但**必须经人工确认无目标后才允许标记 `verified_empty='1'`**（见 §5）。
 
+**四个评测场景不是四个地点，也不是四个类别。** 在同一采集台账分别标记复杂背景（`complex_bg`）、低光/光照变化（`low_light`）、遮挡（`occlusion`）、多目标（`multi_obj`）。项目计划每场景留出 50–100 张独立标注图；这是补采目标，不是当前完成量。记录同一张图命中的多个场景，总样本量按唯一图计算。定期对照类别与场景补拍，例如餐后收残台的多目标厨余、遮挡的纸箱；不要把连拍或改名副本算成新样本。
+
 ### 3.2 批次目录命名铁律
 
 在仓库下按如下结构存放原始实拍：
@@ -100,7 +102,7 @@ datasets/
 
 `weights/prelabel.pt` 在系统中只有一个角色：**帮助人工节省拉框时间的“草稿预标注器”**。它不是最终模型，更不是可以用来生成免人工审核标签的“自动标注机”。
 
-- `python -m src.prelabel run` 加载真实权重文件推理，如果文件不存在会抛 `FileNotFoundError` 并提示不得拿 COCO 权重冒充四类模型。
+- `py -3.10 -B -S tools/venv_py_boot.py -m src.prelabel run` 加载真实权重文件推理，如果文件不存在会抛 `FileNotFoundError` 并提示不得拿 COCO 权重冒充四类模型。
 - **严禁把 Ultralytics 官方 COCO 预训练权重（`yolo*.pt`，80 类 COCO 类别空间）直接改名为 `prelabel.pt` 使用**：COCO 的 0 类是 person、39 类才是 bottle，类别语义与 4 类垃圾分类完全不同，直接推理只会产生大量错误框或越界类别。
 - 无论模型预测出几个框，`run_prelabel` 生成的清单行一律为：
   - `review_status = 'pending'`
@@ -185,7 +187,7 @@ datasets/
 ### 6.1 预标注草稿生成（模型推理真实加载 `weights/prelabel.pt`）
 
 ```powershell
-python -m src.prelabel run `
+py -3.10 -B -S tools/venv_py_boot.py -m src.prelabel run `
   --images-dir datasets/campus_raw `
   --out datasets/campus_prelabel_r1 `
   --weights weights/prelabel.pt `
@@ -206,28 +208,28 @@ python -m src.prelabel run `
 
 ```powershell
 # 1) 修框前检查：预期 eligible = 0，rejected_not_confirmed = 全部图片数
-python -m src.prelabel check-gate `
+py -3.10 -B -S tools/venv_py_boot.py -m src.prelabel check-gate `
   --manifest datasets/campus_prelabel_r1/review_manifest.csv `
   --out-report .cache/gate_before_review.json
 
 # 2) 预导入核对（不加 --mark-confirmed：只写快照和 label_file 指向，review_status 仍为 pending）
-python -m src.prelabel import-review `
+py -3.10 -B -S tools/venv_py_boot.py -m src.prelabel import-review `
   --review-dir datasets/review_round1 `
   --manifest datasets/campus_prelabel_r1/review_manifest.csv `
   --out-manifest datasets/manifests/campus_unconfirmed.csv `
   --labels-subdir labels
 
 # 3) 确认所有图均已人工审核后正式确认（加 --mark-confirmed，--confirmed-by 写真实审核人）
-python -m src.prelabel import-review `
+py -3.10 -B -S tools/venv_py_boot.py -m src.prelabel import-review `
   --review-dir datasets/review_round1 `
   --manifest datasets/campus_prelabel_r1/review_manifest.csv `
   --out-manifest datasets/manifests/campus_confirmed.csv `
   --mark-confirmed `
-  --confirmed-by "杨佳文" `
+  --confirmed-by "<真实审核人>" `
   --labels-subdir labels
 
 # 4) 修框后再检查门禁报告
-python -m src.prelabel check-gate `
+py -3.10 -B -S tools/venv_py_boot.py -m src.prelabel check-gate `
   --manifest datasets/manifests/campus_confirmed.csv `
   --out-report .cache/gate_after_review.json
 ```
@@ -254,12 +256,19 @@ python -m src.prelabel check-gate `
 
 ### 6.3 与公开数据合并切分、导出与生成统计（详见《数据与映射指南》）
 
-将校园确认清单 `campus_confirmed.csv` 与公开四类清洗清单合并切分（**把校园清单位于 `--manifest` 列表前面**，重复 sha256 精确去重时优先保留排在前面的校园版本）：
+以下是已独立授权并锁定方案后才可用的低层写入示例，不是日常采集检查命令。按批工作流的输入是各批次各自的 `campus_confirmed.csv`。切分器先按相对路径稳定排序再按 SHA-256 去重，不能指望参数顺序解决跨来源或跨批重复；先人工核对并选定来源，不能用静默去重掩盖标签冲突或独立测试集交叉。
 
 ```powershell
-# 7:2:1 按组整体分配，华为只进 train 且受 20% 校园训练框配额限制，默认排除未确认行
-python -m src.data_pipeline split `
-  --manifest datasets/manifests/campus_confirmed.csv `
+# 已有书面审批的开发池候选：将每个获准的批次写入数组；保留测试批不能加入
+$campusBatches = @('20270108_一食堂_午餐桌面', '20270110_教学楼A_下午走廊') # 示例，换成核准批次
+$campusArgs = @()
+foreach ($b in $campusBatches) {
+    $campusArgs += @('--manifest', "datasets/manifests/campus_batches/$b/campus_confirmed.csv")
+}
+# 7:2:1 是开发池候选的组划分；华为只进 train，默认排除未确认行
+# split 会重新分组和分配，不是固定保留批的实现；独立校园测试集另行冻结评估
+py -3.10 -B -S tools/venv_py_boot.py -m src.data_pipeline split `
+  @campusArgs `
   --manifest datasets/cleaned/public4/clean_manifest.csv `
   --out-manifest datasets/manifests/all_split_manifest.csv `
   --splits-dir datasets/splits/round1 `
@@ -267,11 +276,10 @@ python -m src.data_pipeline split `
 
 # 导出到 configs/data.yaml 固定的 path: datasets/yolo，并生成真实统计三件套
 # 注意：只有拿到真实确认数据后才执行下面这条正式命令；正式统计表为 docs/results/dataset_stats.csv
-python -m src.data_pipeline export `
+py -3.10 -B -S tools/venv_py_boot.py -m src.data_pipeline export `
   --manifest datasets/manifests/all_split_manifest.csv `
   --out-dir datasets/yolo `
-  --stats-csv docs/results/dataset_stats.csv `
-  --overwrite
+  --stats-csv docs/results/dataset_stats.csv
 ```
 
 切分后、导出前务必人工核查三件事：
@@ -303,35 +311,77 @@ datasets/
   manifests/campus_batches/<批次>/             # 该批确认清单 campus_confirmed.csv 与独立 reviewed_labels/ 快照
 ```
 
-### 7.3 通过 Codex 操作校园批次
+### 7.3 每批工作流与人工确认门禁
 
-- **拍完一批**：把图放进 `datasets/campus_inbox/<YYYYMMDD_地点_场景时段>/`，对 Codex 说 **“入库并预标注 `<批次名>`”**（Codex 会调用 `import_photos.py` + `prepare_prelabel.py`）：
+- **拍完一批**：把图放进 `datasets/campus_inbox/<YYYYMMDD_地点_场景时段>/`，明确授权该批入库、生成草稿，再按 §7.4 的两个入口操作：
   - 自动校验批次目录名、转正/转格式入库 `campus_raw`、核对 `weights/prelabel.pt` sha256 锁定指纹、GPU `conf=0.10` 预标注、预填修框目录与两处 `classes.txt`，并自动打开 LabelImg（强制 YOLO 格式、勾选自动保存，Save Dir 指向 `campus_review/<批次>/labels`）。
   - 修框脚本**只补缺、不覆盖**已存在的 `.txt`，重复执行不会冲掉你改到一半的框。
   - LabelImg 已内置防污染守卫：只用预定义下拉框的四个类别（`recyclable=0, hazardous=1, kitchen=2, other=3`），若手动输入新类别导致类别表超出固定 4 类，脚本会拒绝保存并在状态栏提示，避免写乱类别下标；修框目录检测到 `.xml` 时拒绝启动确认。正常点右上角 X 关闭窗口即可（已修复上游 settings 保存崩溃问题）。
-- **修完一批**：确认 LabelImg 左下角为 `YOLO`、每张都人工过目并按 `Ctrl+S` 保存后，对 Codex 说 **“`<批次名>` 修完了”**（如有没审/不要的图片顺带报文件名）：
-  - Codex 运行 `confirm_batch.py`：校验 `classes.txt` 与标签格式 → 剔除 `--exclude-stems`（若有）→ `import_review(..., mark_confirmed=True, confirmed_by='杨佳文')` → 校验 `eligible_for_export` 7 键报告（`eligible == 确认行数`、`rejected_not_confirmed == 0`、`rejected_invalid_label == 0`）→ 打印累计进度与四类缺口看板（不提前生成正式 `docs/results/dataset_stats.csv`）。
+- **修完一批**：确认 LabelImg 左下角为 `YOLO`、每张都人工过目并按 `Ctrl+S` 保存后，由本人明确确认 **“这一批修完了”**，逐一列出未审/不要的图片：
+  - 获得该批确认授权后才运行 `confirm_batch.py`：校验 `classes.txt` 与标签格式 → 剔除 `--exclude-stems`（若有）→ `import_review(..., mark_confirmed=True, confirmed_by=<真实审核人>)` → 校验 `eligible_for_export` 7 键报告（`eligible == 确认行数`、`rejected_not_confirmed == 0`、`rejected_invalid_label == 0`）→ 打印累计进度与四类缺口看板（不提前生成正式 `docs/results/dataset_stats.csv`）。
 
-### 7.4 手工命令备查（供脱离主会话时人工执行）
+### 7.4 现场操作卡（Windows PowerShell，项目根目录）
 
-在项目根目录使用 Windows PowerShell 运行。
-
-```powershell
-$python = '.\.venv\Scripts\python.exe'
-# 1) 入库转正（把 --batch 换成你的批次目录名；也可 --src 指定外部暂存目录）
-& $python -B tools/campus_pipeline/import_photos.py --batch 20261229_一食堂_午餐桌面
-# 2) 预标注 + 备修框目录 + 打开 LabelImg（加 --no-gui 可只准备不弹窗）
-& $python -B tools/campus_pipeline/prepare_prelabel.py --batch 20261229_一食堂_午餐桌面
-# 3) 修完后确认（如有跳过图片，追加 --exclude-stems IMG_0005 IMG_0012）
-& $python -B tools/campus_pipeline/confirm_batch.py --batch 20261229_一食堂_午餐桌面
-```
-
-若修框中途关掉了 LabelImg，想单独重新打开某批继续修框（双击或命令行均可，记得不要顺手把图片目录改到别的批次）：
+**拍摄与备份。** 为每次采集建一个新批次：日期、地点、场景/时段；事先把留作独立测试的独立采集轮次登记为保留批，不能用它们调阈值、选模型或训练。排除隐私与危险画面。把手机原图复制到本机 `campus_inbox`，保留手机原件。对提前锁定的独立测试保留批，不运行模型预测来选样或修标，从零独立人工标注、另行冻结与评估；下文预标注命令适用于经批准的开发池批次。以下示例中 `$batch` 换成实际批次；备份选你自己的、可写的另一块私有磁盘，不是仓库或共享云盘。
 
 ```powershell
-& .\tools\campus_pipeline\start_labelimg.cmd ".\datasets\campus_prelabel\20261229_一食堂_午餐桌面\images" ".\datasets\campus_review\20261229_一食堂_午餐桌面\labels"
+$batch = '20270108_一食堂_午餐桌面'
+$inbox = "datasets/campus_inbox/$batch"
+$disk = Read-Host '已挂载的私有备份根目录'
+if (-not (Test-Path -LiteralPath $disk -PathType Container)) { throw '请先挂载备份盘' }
+$backup = Join-Path $disk ($batch + '_' + (Get-Date -Format yyyyMMdd_HHmmss))
+if (Test-Path -LiteralPath $backup) { throw '备份位置已存在，请换一个新位置' }
+New-Item -ItemType Directory -Path $backup -ErrorAction Stop | Out-Null
+Copy-Item -LiteralPath $inbox -Destination (Join-Path $backup 'inbox') -Recurse -ErrorAction Stop
 ```
 
-确认时如果想把之前排除的图片补审回来，在 `confirm_batch.py` 后加 `--unexclude-stems <图片stem>`；被排除过的图片一旦写入 `state.json` 会**跨次保持排除**，不会因为你下次没加 `--exclude-stems` 就悄悄混进确认清单。
+人工核对备份的文件数；抽几张从备份中实际打开，核对横竖方向、可见目标。重要批次用 `Get-FileHash -Algorithm SHA256 -LiteralPath <文件>` 对照原件与备份。全程不删除手机原图；确认后还需备份审后工作区、源草稿和冻结清单，恢复时保留目录关系（清单可含原机器路径）。
 
-拍够目标规模且全部人工确认后，再按 §6.3 合并 `campus_confirmed.csv`（注意路径用 `datasets/cleaned/public4/clean_manifest.csv`，把各批校园清单放在 `--manifest` 前面）与正式 `export`；导出前必须人工确认 `train/val/test` 三集非空且都含校园来源图。
+**入库、草稿、逐图修框。** 以下命令会写入该批目录，不能当作进度查询；仅在本人授权对该批执行相应步骤时运行。继续使用项目自带的 LabelImg。
+
+```powershell
+py -3.10 -B -S tools/venv_py_boot.py tools/campus_pipeline/import_photos.py --batch $batch
+py -3.10 -B -S tools/venv_py_boot.py tools/campus_pipeline/prepare_prelabel.py --batch $batch
+# 以后继续修同一批（不会重新生成草稿）
+& ./tools/campus_pipeline/start_labelimg.cmd "datasets/campus_prelabel/$batch/images" "datasets/campus_review/$batch/labels"
+```
+
+逐图检查漏框、错类、重复框、遮挡边界和空背景，按 §5 的 YOLO 四类顺序，保存到 `campus_review` 而非原始草稿。记录有疑问或未审的 stem；有标签文件并不证明有人审过。**只有本人明确说该批修完、核对排除项后，才可执行以下写操作**：
+
+```powershell
+py -3.10 -B -S tools/venv_py_boot.py tools/campus_pipeline/confirm_batch.py --batch $batch
+# 如有未审/弃用图，在同一条确认命令末尾追加 --exclude-stems IMG_0005 IMG_0012
+```
+
+排除项保存在该批状态中；只有补审且再次明确授权，才用 `--unexclude-stems`。人工确认门禁报告的 eligible 等于本次确认数、各 rejected 均为零。初次确认后把这些目录备份至本次新建的 $backup 中；任何再次确认或重做都应重新创建新的版本目录，不覆盖旧版本：
+
+```powershell
+Copy-Item -LiteralPath "datasets/campus_prelabel/$batch" -Destination (Join-Path $backup 'prelabel') -Recurse -ErrorAction Stop
+Copy-Item -LiteralPath "datasets/campus_review/$batch" -Destination (Join-Path $backup 'review') -Recurse -ErrorAction Stop
+Copy-Item -LiteralPath "datasets/manifests/campus_batches/$batch" -Destination (Join-Path $backup 'confirmed') -Recurse -ErrorAction Stop
+```
+
+**只读查询与切分前核验。** 下面两条不生成任何新清单或快照，也不做确认/切分/导出。第一条轻量查询按记录统计的进度；第二条读取冻结清单、图片及标签、重新核对图片摘要与标签，再按同一套目标报告缺口。也可用 `--manifests-root <清单根目录>` 指向私有副本（须保持清单引用可用）；`readiness --json` 输出匿名汇总。
+
+```powershell
+py -3.10 -B -S tools/venv_py_boot.py -m tools.campus_pipeline.progress
+py -3.10 -B -S tools/venv_py_boot.py -m tools.campus_pipeline.readiness
+$LASTEXITCODE
+```
+
+| readiness 退出码 | 如何行动 |
+|---|---|
+| 3 采集未达标 | 看图片/批次/日期/地点的最低目标缺口，以及唯一有效图片上的四类框数。先补缺失/稀少类和缺场景，不从连拍复制样本。 |
+| 1 数据异常 | 查冻结标签缺失、格式/框数不符、同图标注冲突、缺少批次硬分组或跨批重复等。保留原快照并由本人复核，不能只看样本总数。 |
+| 2 检查未完成 | 检查输入目录、读取权限与清单编码；未取得结果。 |
+| 0 可进入人工复核 | 不是准许切分。重新核对备份、四场景覆盖、逐张标注质量、独立批次和所有者授权。 |
+
+记录数与真实唯一图片数不能互换；标签框分布分别按合法记录与经校验去重图片统计，有冲突的摘要不计入唯一有效图。日期和地点来自规范批次名，需由采集台账印证；检查只检验已记录 pHash 的格式，不重新提取指纹。框数、SHA 完好均不能证明类别判对、标框贴合或没有近重复。
+
+**独立测试隔离与后续真实建集（需另行授权）。** 先按整次拍摄/日期地点冻结保留批次，而非随机按图切。近重复连拍、同一物品的改名副本及重编码图不要跨集合。预标模型、阈值、数据增强与选模决定不得用校园独立测试集；测试标签需独立人工复核，最终只作冻结后评估，不能用公开集的留出结果代替。核对场景台账和数据来源，华为补充只进 train。人工同意后才由项目负责人按 §6.3 生成**开发池新版本候选**；现有 split 会重新分配集合，不能把预先锁定的独立测试保留批放进去再指望其固定在 test。独立保留批应单独冻结和评估，并与开发池核对摘要、近重复及采集台账；不得覆盖冻结版本。已有候选时，可仅打印摘要和硬分组跨集合冲突数、近似图片对数（不改文件）：
+
+```powershell
+py -3.10 -B -S tools/venv_py_boot.py -c "from src.data_pipeline import read_manifest,find_leakage; r=find_leakage(read_manifest('datasets/manifests/all_split_manifest.csv')); print(len(r['cross_split_sha256']), len(r['cross_split_group_ids']), r['cross_split_near_phash_pairs'])"
+```
+
+前两项都应为零；近 pHash 是告警而非自动判定，逐对人工核查。复核候选各集非空、每个原始批次只在一集；独立保留批另行核验不与开发池重叠、四场景可用，再签字冻结。预检不生成真实切分，本工具的测试仅使用临时合成夹具，不能代替这些人工步骤。
