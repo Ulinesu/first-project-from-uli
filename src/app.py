@@ -12,12 +12,12 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PyQt5.QtCore import Qt, QDate, QSize, QTimer
-from PyQt5.QtGui import QFont, QFontDatabase, QImage, QPixmap
+from PyQt5.QtCore import Qt, QDate, QSize, QTimer, QRectF, QPoint
+from PyQt5.QtGui import QColor, QFont, QFontDatabase, QImage, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDateEdit, QDoubleSpinBox, QFileDialog,
     QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QMainWindow,
-    QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTableWidget,
+    QPushButton, QSizePolicy, QSplitter, QStackedWidget, QTableWidget, QScrollArea, QMenu,
     QTableWidgetItem, QVBoxLayout, QWidget, QAbstractItemView,
 )
 
@@ -28,7 +28,7 @@ from src.inference_worker import (
 from src.model_catalog import ModelEntry, discover_models, tracked_training_active
 from src.model_evidence import LOCK_FILE, SUMMARY_FILE, read_model_evidence
 from src.records import RecordFilter, Records
-from src.ui_theme import STYLE, card, icon, polish
+from src.ui_theme import PALETTE, STYLE, card, icon, polish
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 IMAGE_FILTER = "图像 (*.jpg *.jpeg *.png *.bmp *.webp *.tif *.tiff);;所有文件 (*)"
@@ -52,6 +52,15 @@ def configure_ui_font(app):
                 family = families[0]
                 break
     app.setFont(QFont(family, 10))
+    # Register a local CJK serif explicitly: offscreen Qt cannot always discover
+    # system fonts. Never fetch a proprietary display face or ship its files.
+    serif_path = Path(r"C:\Windows\Fonts\simsun.ttc")
+    if serif_path.is_file():
+        QFontDatabase.addApplicationFont(str(serif_path))
+    families = set(QFontDatabase().families())
+    display = next((f for f in ("SimSun", "宋体", "Noto Serif CJK SC", "Source Han Serif SC")
+                    if f in families), family)
+    app.setProperty("campusDisplayFamily", display)
     app.setProperty("campusFontConfigured", True)
 
 
@@ -59,7 +68,18 @@ def label(text, name=""):
     widget = QLabel(text)
     if name:
         widget.setObjectName(name)
-    widget.setWordWrap(True)
+    if name in {"heading", "heroTitle", "sectionTitle", "navBrand", "value", "folio", "featureTitle", "heroScore"}:
+        app = QApplication.instance()
+        family = app.property("campusDisplayFamily") if app else None
+        if family:
+            font = QFont(str(family))
+            font.setWeight(QFont.Normal)
+            if name in {"heading", "heroTitle", "sectionTitle", "featureTitle"}:
+                font.setLetterSpacing(QFont.AbsoluteSpacing, -.7)
+            widget.setFont(font)
+    # Running heads are deliberately one line; Qt otherwise shrinks them to a
+    # three-line column in front of an expanding spacer, even in wide windows.
+    widget.setWordWrap(name not in {"sectionLabel", "folio", "darkCaption"})
     return widget
 
 
@@ -70,28 +90,87 @@ def button(text, name="", glyph=None):
     if glyph:
         widget.setIcon(icon(glyph))
         widget.setIconSize(QSize(18, 18))
+    widget.setMinimumHeight(40)
     widget.setCursor(Qt.PointingHandCursor)
     return widget
 
 
-def heading(title, subtitle, hero=False):
+# Running heads and page numbers unify the screens like sections in a field guide.
+SECTIONS = {
+    "智能检测": ("01", "DETECTION"), "检测记录": ("02", "HISTORY"),
+    "数据统计": ("03", "STATISTICS"), "模型对比": ("04", "COMPARISON"),
+    "分类知识": ("05", "FIELD GUIDE"),
+}
+
+
+def heading(title, subtitle):
+    number, section = SECTIONS[title]
     frame = QFrame()
-    if hero:
-        frame.setObjectName("intro")
+    frame.setObjectName("intro")
     block = QVBoxLayout(frame)
-    block.setContentsMargins(10 if hero else 0, 6, 10 if hero else 0, 5)
-    block.setSpacing(3)
+    block.setContentsMargins(0, 0, 0, 0)
+    block.setSpacing(8)
+    index = QHBoxLayout()
+    index.addWidget(label("CAMPUS FIELDNOTES   /   " + section, "sectionLabel"))
+    index.addStretch()
+    index.addWidget(label(number + "  /  05", "folio"))
+    block.addLayout(index)
     block.addWidget(label(title, "heading"))
     block.addWidget(label(subtitle, "subheading"))
     return frame
 
 
 def page_layout(page):
+    """Editorial pages: 1200px centered column, independent vertical scrolling."""
     page.setObjectName("page")
-    outer = QVBoxLayout(page)
-    outer.setContentsMargins(22, 15, 22, 12)
-    outer.setSpacing(12)
+    shell = QVBoxLayout(page)
+    shell.setContentsMargins(0, 0, 0, 0)
+    page.scroller = QScrollArea()
+    page.scroller.setObjectName("editorialScroll")
+    page.scroller.setFrameShape(QFrame.NoFrame)
+    page.scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    page.scroller.setWidgetResizable(True)
+    viewport = QWidget()
+    viewport.setObjectName("scrollCanvas")
+    centering = QHBoxLayout(viewport)
+    centering.setContentsMargins(24, 0, 24, 0)
+    page.content = QWidget()
+    page.content.setObjectName("content")
+    page.content.setMaximumWidth(1200)
+    outer = QVBoxLayout(page.content)
+    outer.setContentsMargins(0, 48, 0, 48)
+    outer.setSpacing(32)
+    centering.addWidget(page.content, 1, Qt.AlignTop)
+    page.scroller.setWidget(viewport)
+    shell.addWidget(page.scroller)
     return outer
+
+
+def section_title(index, title, subtitle=""):
+    frame = QWidget()
+    row = QHBoxLayout(frame)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(16)
+    row.addWidget(label(index, "sectionLabel"), 0, Qt.AlignVCenter)
+    row.addWidget(label(title, "sectionTitle"), 0, Qt.AlignVCenter)
+    if subtitle:
+        row.addWidget(label(subtitle, "caption"), 1, Qt.AlignVCenter)
+    else:
+        row.addStretch()
+    return frame
+
+
+def jump_to(page, widget):
+    # Use the real local scroll extent; no screen-specific pixel assumptions.
+    position = widget.mapTo(page.scroller.widget(), QPoint(0, 0)).y()
+    page.scroller.verticalScrollBar().setValue(max(0, position - 24))
+
+
+def footer_band(text):
+    box, inner = card(name="footerBand", margins=(32, 24, 32, 24), spacing=8)
+    inner.addWidget(label("校园智分   /   LOCAL WORKSPACE", "darkTitle"))
+    inner.addWidget(label(text, "darkCaption"))
+    return box
 
 
 def metric_tile(title, value="—"):
@@ -102,7 +181,21 @@ def metric_tile(title, value="—"):
     return frame, counter
 
 
-class WrappedTable(QTableWidget):
+class DataTable(QTableWidget):
+    """Paint a passive empty state in the viewport without changing interaction."""
+    empty_message = ""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.empty_message and not self.rowCount() and self.viewport().height() >= 34:
+            painter = QPainter(self.viewport())
+            painter.setPen(QColor(PALETTE["muted"]))
+            painter.drawText(self.viewport().rect().adjusted(8, 2, -8, -2),
+                             Qt.AlignCenter | Qt.TextWordWrap, self.empty_message)
+            painter.end()
+
+
+class WrappedTable(DataTable):
     """Keep wrapped advice readable when a splitter or window is resized."""
     def __init__(self, rows, columns):
         super().__init__(rows, columns)
@@ -138,8 +231,8 @@ class WrappedTable(QTableWidget):
             self.schedule_fit()
 
 
-def table(headers, wrapped=False):
-    widget = (WrappedTable if wrapped else QTableWidget)(0, len(headers))
+def table(headers, wrapped=False, empty=""):
+    widget = (WrappedTable if wrapped else DataTable)(0, len(headers))
     widget.setHorizontalHeaderLabels(headers)
     widget.setAlternatingRowColors(True)
     widget.setShowGrid(False)
@@ -153,12 +246,15 @@ def table(headers, wrapped=False):
     widget.verticalHeader().setVisible(False)
     widget.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
     widget.horizontalHeader().setStretchLastSection(True)
+    widget.empty_message = empty
+    widget.setAccessibleDescription(empty)
     return widget
 
 
 def fill_table(widget, rows):
     widget.setSortingEnabled(False)
     widget.setRowCount(len(rows))
+    widget.setAccessibleDescription(widget.empty_message if not rows else "")
     for i, row in enumerate(rows):
         for j, value in enumerate(row):
             cell = QTableWidgetItem(str(value if value is not None else ""))
@@ -178,16 +274,45 @@ def status_text(result):
 
 class Preview(QLabel):
     """Keep aspect ratio when resized; own QImage bytes before leaving result slot."""
-    def __init__(self, placeholder):
+    def __init__(self, placeholder, mode="light", glyph="image"):
         super().__init__(placeholder)
+        self.mode = mode
+        self.glyph = glyph
+        self.symbol = icon(glyph, PALETTE["dim" if mode == "dark" else "muted"], 60)
         self.placeholder = placeholder
         self._stored = None
         self.setObjectName("preview")
         self.setProperty("hasImage", False)
         self.setAccessibleName(placeholder)
         self.setAlignment(Qt.AlignCenter)
-        self.setMinimumSize(148, 148)
+        self.setMinimumSize(132, 116)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def paintEvent(self, event):
+        if self._stored is not None:
+            return super().paintEvent(event)
+        # The registration grid and original vector symbol denote an empty
+        # viewfinder. Never fabricate a frame, detection, confidence or score.
+        dark = self.mode == "dark"
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        bounds = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        painter.setBrush(QColor(PALETTE["raised" if dark else "soft"]))
+        painter.setPen(Qt.NoPen)
+        painter.drawRoundedRect(bounds, 8, 8)
+        edge = QColor(PALETTE["darkrule" if dark else "rule"])
+        painter.setPen(QPen(edge, 1))
+        cx, cy = bounds.center().x(), bounds.center().y()
+        # A sparse dot field scales with the actual pane, not with a bitmap.
+        for x in range(16, self.width()-8, 20):
+            for y in range(16, self.height()-8, 20):
+                painter.drawPoint(x, y)
+        size = min(52, max(30, int(self.height() * .24)))
+        self.symbol.paint(painter, int(cx-size/2), int(cy-size/2-10), size, size)
+        painter.setPen(QColor(PALETTE["ondark" if dark else "body"]))
+        painter.drawText(QRectF(4, cy+size/2-4, self.width()-8, 25),
+                         Qt.AlignCenter, self.placeholder)
+        painter.end()
 
     def display(self, frame):
         if frame is None or not isinstance(frame, np.ndarray) or frame.size == 0:
@@ -226,12 +351,64 @@ class DetectionPage(QWidget):
         super().__init__()
         self.host = host
         outer = page_layout(self)
-        outer.addWidget(heading("智能检测", "识别四类校园垃圾、查看置信度与投放建议", hero=True))
+        # 6:6 hero: actual model/evidence data, never invented demo scores.
+        hero = QWidget()
+        hero.setObjectName("hero")
+        hero_row = QHBoxLayout(hero)
+        hero_row.setContentsMargins(0, 16, 0, 16)
+        hero_row.setSpacing(48)
+        left = QWidget()
+        left_column = QVBoxLayout(left)
+        left_column.setContentsMargins(0, 24, 0, 24)
+        left_column.setSpacing(16)
+        left_column.addWidget(label("01  /  智能检测", "sectionLabel"))
+        self.hero_title = label("每一件垃圾，\n都有正确去处。", "heroTitle")
+        left_column.addWidget(self.hero_title)
+        left_column.addWidget(label("识别校园中的四类垃圾。查看原图、目标位置与置信度，并获得投放建议。全程在本机处理。", "heroBody"))
+        self.hero_cta = button("打开检测工作台", "primary")
+        self.hero_cta.setMinimumWidth(166)
+        self.hero_cta.clicked.connect(lambda: jump_to(self, self.workflow_anchor))
+        left_column.addWidget(self.hero_cta, 0, Qt.AlignLeft)
+        left_column.addStretch()
+        hero_row.addWidget(left, 1)
+        featured, featured_layout = card(name="heroFeature", margins=(32, 32, 32, 32), spacing=16)
+        featured.setMinimumHeight(292)
+        featured_layout.addWidget(label("DEPLOYMENT   /   当前部署候选", "darkCaption"))
+        self.hero_model = label("正在读取选型记录", "heroScore")
+        featured_layout.addWidget(self.hero_model)
+        self.hero_metrics = label("等待评估证据", "darkTitle")
+        featured_layout.addWidget(self.hero_metrics)
+        rule = QFrame()
+        rule.setObjectName("darkRule")
+        rule.setFixedHeight(1)
+        featured_layout.addWidget(rule)
+        self.hero_state = label("未选择权重", "darkCaption")
+        featured_layout.addWidget(self.hero_state)
+        featured_layout.addWidget(label("公开四分类评估 · 不代表校园实拍精度", "darkCaption"))
+        featured_layout.addStretch()
+        featured.setToolTip(f"选型依据：{LOCK_FILE.as_posix()}\n评估汇总：{SUMMARY_FILE.as_posix()}")
+        hero_row.addWidget(featured, 1)
+        outer.addWidget(hero)
 
-        config, config_layout = card(margins=(14, 9, 14, 12), spacing=5)
+        strip = QHBoxLayout()
+        strip.setSpacing(16)
+        for no, title, detail in (("01", "导入素材", "支持图片、批量、视频及摄像头"),
+                                  ("02", "本地识别", "自选权重、阈值与计算设备"),
+                                  ("03", "查看结果", "目标框、类别和投放建议")):
+            feature, contents = card(name="featureCard", margins=(24, 20, 24, 20), spacing=8)
+            contents.addWidget(label(no, "sectionLabel"))
+            contents.addWidget(label(title, "featureTitle"))
+            contents.addWidget(label(detail, "caption"))
+            strip.addWidget(feature, 1)
+        outer.addLayout(strip)
+        outer.addSpacing(16)
+
+        self.workflow_anchor = section_title("01", "检测工作台", "配置模型后，选择输入来源即可识别")
+        outer.addWidget(self.workflow_anchor)
+        config, config_layout = card(name="settingsCard", margins=(24, 20, 24, 20), spacing=12)
         settings = QGridLayout()
-        settings.setHorizontalSpacing(9)
-        settings.setVerticalSpacing(4)
+        settings.setHorizontalSpacing(12)
+        settings.setVerticalSpacing(8)
         self.model = QComboBox()
         self.model.setMinimumWidth(138)
         self.model.setToolTip("选择已完成训练的本地模型")
@@ -261,10 +438,8 @@ class DetectionPage(QWidget):
         self.model_note = label("", "caption")
         self.model_note.setTextFormat(Qt.PlainText)
         config_layout.addWidget(self.model_note)
-        outer.addWidget(config)
-
         row = QHBoxLayout()
-        row.setSpacing(7)
+        row.setSpacing(8)
         self.image_btn = button("单张图片", "primary", "image")
         self.batch_btn = button("批量图片", glyph="batch")
         self.video_btn = button("视频", glyph="video")
@@ -275,62 +450,68 @@ class DetectionPage(QWidget):
         for control in (self.image_btn, self.batch_btn, self.video_btn, self.camera_btn, self.stop_btn):
             row.addWidget(control)
         row.addStretch(1)
-        row.addWidget(self.save_img_btn)
-        row.addWidget(self.snapshot_btn)
-        outer.addLayout(row)
+        go_result = button("查看结果 ↓", "textButton")
+        go_result.clicked.connect(lambda: jump_to(self, self.result_anchor))
+        row.addWidget(go_result)
+        config_layout.addLayout(row)
+        self.progress = label("就绪 · 默认使用 CPU", "notice")
+        config_layout.addWidget(self.progress)
+        outer.addWidget(config)
 
-        body = QSplitter(Qt.Horizontal)
-        body.setChildrenCollapsible(False)
-        previews = QWidget()
-        preview_layout = QVBoxLayout(previews)
-        preview_layout.setContentsMargins(0, 0, 0, 0)
-        preview_layout.setSpacing(9)
+        spread, spread_layout = card(name="visionSpread", margins=(24, 20, 24, 24), spacing=16)
+        spread_title = QHBoxLayout()
+        spread_title.addWidget(label("实时视觉工作区", "darkTitle"))
+        spread_title.addStretch()
+        spread_title.addWidget(label("LOCAL  /  ORIGINAL + DETECTION", "darkCaption"))
+        spread_layout.addLayout(spread_title)
         vision = QSplitter(Qt.Horizontal)
         vision.setChildrenCollapsible(False)
-        self.original = Preview("等待导入图像")
-        self.annotated = Preview("等待识别结果")
-        for title, pane in (("原始画面", self.original), ("识别结果", self.annotated)):
-            frame, layout = card(title, margins=(11, 12, 11, 11))
+        self.original = Preview("等待导入图像", "dark", "image")
+        self.annotated = Preview("等待识别结果", "dark", "scan")
+        for no, title, pane in (("01 / INPUT", "原始画面", self.original),
+                                ("02 / OUTPUT", "识别结果", self.annotated)):
+            frame, layout = card(name="previewLeaf", margins=(0, 0, 0, 0), spacing=8)
+            strip = QHBoxLayout()
+            strip.addWidget(label(title, "darkTitle"))
+            strip.addStretch()
+            strip.addWidget(label(no, "darkCaption"))
+            layout.addLayout(strip)
+            pane.setMinimumHeight(236)
             layout.addWidget(pane, 1)
             vision.addWidget(frame)
-        vision.setSizes([330, 330])
-        preview_layout.addWidget(vision, 1)
-
+        vision.setSizes([450, 450])
+        spread_layout.addWidget(vision, 1)
+        outer.addWidget(spread)
+        self.result_anchor = section_title("02", "检测结果与投放建议", "查看当前输入的目标与处理速率")
+        outer.addWidget(self.result_anchor)
         metrics = QHBoxLayout()
-        metrics.setSpacing(8)
+        metrics.setSpacing(24)
         latency_card, self.latency_value = metric_tile("推理耗时")
         fps_card, self.fps_value = metric_tile("处理 FPS")
         count_card, self.count_value = metric_tile("当前检测数")
         for panel in (latency_card, fps_card, count_card):
             metrics.addWidget(panel, 1)
-        preview_layout.addLayout(metrics)
-        # Keep the summary available for tools and accessibility, while the
-        # three number cards are the visible presentation.
+        outer.addLayout(metrics)
         self.metric = label("耗时 — ms · 处理 FPS — · 检测数 —")
         self.metric.setParent(self)
         self.metric.hide()
-        body.addWidget(previews)
 
-        detail, detail_layout = card("检测结果与投放建议", margins=(13, 13, 13, 12))
-        detail.setMinimumWidth(392)
+        detail, detail_layout = card(name="card", margins=(24, 20, 24, 24), spacing=16)
+        result_header = QHBoxLayout()
         self.status = label("尚未检测", "status")
-        self.details = table(["类别", "置信度", "坐标(px)", "投放建议"], wrapped=True)
+        result_header.addWidget(self.status, 1)
+        result_header.addWidget(self.save_img_btn)
+        result_header.addWidget(self.snapshot_btn)
+        detail_layout.addLayout(result_header)
+        self.details = table(["类别", "置信度", "坐标(px)", "投放建议"], wrapped=True,
+                             empty="暂无检测目标 · 识别后查看投放建议")
         self.details.horizontalHeaderItem(2).setToolTip("边界框坐标：x1, y1, x2, y2（像素）")
-        for column, width in ((0, 84), (1, 70), (2, 88)):
-            self.details.horizontalHeader().setSectionResizeMode(column, QHeaderView.Interactive)
-            self.details.setColumnWidth(column, width)
         self.details.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
-        detail_layout.addWidget(self.status)
+        self.details.setMinimumHeight(180)
         detail_layout.addWidget(self.details, 1)
-        body.addWidget(detail)
-        body.setStretchFactor(0, 2)
-        body.setStretchFactor(1, 1)
-        body.setSizes([600, 436])
-        outer.addWidget(body, 1)
-
-        self.progress = label("就绪 · 默认使用 CPU", "notice")
-        outer.addWidget(self.progress)
-        outer.addWidget(label("单图和批量图片自动记录历史。视频／摄像头仅保存选定帧；检测数不等于去重后的垃圾实物数。", "caption"))
+        outer.addWidget(detail)
+        outer.addWidget(footer_band("单图和批量图片自动记录历史。视频／摄像头仅保存选定帧；检测数不等于去重后的垃圾实物数。"))
+        outer.addStretch()
 
         self.image_btn.clicked.connect(host.pick_image)
         self.batch_btn.clicked.connect(host.pick_batch)
@@ -361,7 +542,8 @@ class DetectionPage(QWidget):
         self.original.display(payload["original"])
         self.annotated.display(result.get("annotated"))
         self.status.setText(status_text(result) + "\n" + str(result.get("message", "")))
-        self.status.setStyleSheet("color:#9a5800" if result.get("need_review") else "color:#2a6252")
+        self.status.setProperty("review", bool(result.get("need_review")))
+        polish(self.status)
         self.metric.setText(
             f"耗时 {payload['elapsed_ms']:.1f} ms　处理 FPS {payload['fps']:.1f}　"
             f"检测数 {len(result.get('detections', []))}"
@@ -386,7 +568,7 @@ class HistoryPage(QWidget):
         outer = page_layout(self)
         outer.addWidget(heading("检测记录", "按日期、类别和来源查询本地识别记录，支持 CSV 导出"))
 
-        filters, filter_layout = card(margins=(14, 10, 14, 12), spacing=5)
+        filters, filter_layout = card(name="settingsCard", margins=(24, 24, 24, 24), spacing=16)
         controls = QGridLayout()
         controls.setHorizontalSpacing(8)
         controls.setVerticalSpacing(4)
@@ -422,30 +604,41 @@ class HistoryPage(QWidget):
         controls.addWidget(dates, 1, 0)
         controls.addWidget(self.category, 1, 1)
         controls.addWidget(self.source, 1, 2)
-        controls.addWidget(refresh, 1, 3)
-        controls.addWidget(export, 1, 4)
+        actions = QHBoxLayout()
+        actions.addWidget(refresh)
+        actions.addWidget(export)
+        actions.addStretch()
+        filter_layout.addLayout(controls)
+        filter_layout.addLayout(actions)
         controls.setColumnStretch(1, 1)
         controls.setColumnStretch(2, 1)
-        filter_layout.addLayout(controls)
         outer.addWidget(filters)
         self.hint = label("暂无记录", "notice")
+        outer.addWidget(section_title("01", "本地记录档案"))
         outer.addWidget(self.hint)
-        self.records = table(["编号", "时间", "来源", "文件", "模型", "状态", "耗时(ms)", "检测数"])
-        self.objects = table(["类别", "置信度", "x1", "y1", "x2", "y2"])
+        self.records = table(["编号", "时间", "来源", "文件", "模型", "状态", "耗时(ms)", "检测数"],
+                             empty="没有匹配记录 · 完成一次图片检测，或调整筛选条件")
+        self.objects = table(["类别", "置信度", "x1", "y1", "x2", "y2"],
+                             empty="选中有检测框的记录后显示目标明细")
         self.records.horizontalHeader().setStretchLastSection(False)
         self.records.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         self.objects.horizontalHeader().setStretchLastSection(False)
         self.objects.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        history_card, history_layout = card("历史任务")
+        history_card, history_layout = card(name="card", margins=(24, 24, 24, 24))
+        self.records.setMinimumHeight(302)
         history_layout.addWidget(self.records, 1)
-        detail, detail_layout = card("所选记录 · 目标明细")
+        detail_link = button("查看所选明细 ↓", "textButton")
+        detail_link.clicked.connect(lambda: jump_to(self, self.detail_anchor))
+        history_layout.addWidget(detail_link, 0, Qt.AlignRight)
+        outer.addWidget(history_card)
+        self.detail_anchor = section_title("02", "所选记录 · 目标明细", "点击上方记录行，查看边界框和置信度")
+        outer.addWidget(self.detail_anchor)
+        detail, detail_layout = card(name="card", margins=(24, 24, 24, 24))
+        self.objects.setMinimumHeight(176)
         detail_layout.addWidget(self.objects, 1)
-        split = QSplitter(Qt.Vertical)
-        split.setChildrenCollapsible(False)
-        split.addWidget(history_card)
-        split.addWidget(detail)
-        split.setSizes([420, 225])
-        outer.addWidget(split, 1)
+        outer.addWidget(detail)
+        outer.addWidget(footer_band("本地 SQLite 保存识别记录，支持按筛选范围导出 CSV，不自动上传。"))
+        outer.addStretch()
         refresh.clicked.connect(self.refresh)
         export.clicked.connect(self.export)
         self.records.itemSelectionChanged.connect(self.select_record)
@@ -522,9 +715,9 @@ class StatsPage(QWidget):
         from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
         from matplotlib.figure import Figure
         from matplotlib.font_manager import FontProperties
-        self.fig = Figure(figsize=(9, 4.7), facecolor="white")
+        self.fig = Figure(figsize=(9, 4.7), facecolor=PALETTE["canvas"])
         self.canvas = FigureCanvasQTAgg(self.fig)
-        self.canvas.setMinimumHeight(235)
+        self.canvas.setMinimumHeight(410)
         fontpath = Path(r"C:\Windows\Fonts\msyh.ttc")
         self.font = FontProperties(fname=str(fontpath)) if fontpath.exists() else FontProperties()
 
@@ -538,18 +731,30 @@ class StatsPage(QWidget):
         controls.addWidget(refresh)
         outer.addLayout(controls)
 
+        summary_band, summary_layout = card(name="featureCard", margins=(32, 24, 32, 24), spacing=16)
+        summary_layout.addWidget(label("01  /  RECORDS OVERVIEW", "sectionLabel"))
         metrics = QHBoxLayout()
-        metrics.setSpacing(12)
-        a, self.summary = metric_tile("匹配检测记录", "0")
-        b, self.objects_value = metric_tile("检测目标合计", "0")
-        c, self.classes_value = metric_tile("已出现垃圾类别", "0 / 4")
-        for frame in (a, b, c):
-            metrics.addWidget(frame, 1)
-        outer.addLayout(metrics)
-        chart, chart_layout = card("分类分布", margins=(16, 12, 16, 9))
+        metrics.setSpacing(32)
+        values = []
+        for title, initial in (("匹配检测记录", "0"), ("检测目标合计", "0"), ("已出现垃圾类别", "0 / 4")):
+            panel = QWidget()
+            col = QVBoxLayout(panel)
+            col.setContentsMargins(0, 0, 0, 0)
+            col.setSpacing(8)
+            value = label(initial, "heading")
+            values.append(value)
+            col.addWidget(value)
+            col.addWidget(label(title, "caption"))
+            metrics.addWidget(panel, 1)
+        self.summary, self.objects_value, self.classes_value = values
+        summary_layout.addLayout(metrics)
+        outer.addWidget(summary_band)
+        outer.addWidget(section_title("02", "四类检测分布", "以已保存记录中的检测框为单位"))
+        chart, chart_layout = card(name="card", margins=(32, 24, 32, 24))
         chart_layout.addWidget(self.canvas, 1)
-        outer.addWidget(chart, 1)
-        outer.addWidget(label("统计口径：仅计入已保存记录。视频／摄像头选择保存的不同帧可能重复包含同一目标，不能视为去重后的垃圾件数。", "notice"))
+        outer.addWidget(chart)
+        outer.addWidget(footer_band("统计口径：仅计入已保存记录。视频／摄像头选择保存的不同帧可能重复包含同一目标，不能视为去重后的垃圾件数。"))
+        outer.addStretch()
         refresh.clicked.connect(self.refresh)
         self.follow_history.toggled.connect(self.refresh)
 
@@ -562,38 +767,40 @@ class StatsPage(QWidget):
         self.classes_value.setText(f"{sum(n > 0 for n in counts)} / 4")
         self.fig.clear()
         left, right = self.fig.subplots(1, 2)
+        for axis in (left, right):
+            axis.set_facecolor(PALETTE["canvas"])
         labels = CLASS_NAMES_ZH
         colors = [CATEGORY_INFO[i]["color_hex"] for i in range(4)]
         bars = left.barh(list(range(4)), counts, color=colors, height=.52, zorder=3)
         left.set_yticks(list(range(4)), labels=labels, fontproperties=self.font)
         left.invert_yaxis()
-        left.set_title("各类别检测数量", loc="left", fontproperties=self.font, fontsize=12, color="#303b44", pad=15)
+        left.set_title("各类别检测数量", loc="left", fontproperties=self.font, fontsize=12, color=PALETTE["ink"], pad=15)
         left.set_xlim(0, max(1, max(counts) * 1.32))
         from matplotlib.ticker import MaxNLocator
         left.xaxis.set_major_locator(MaxNLocator(integer=True))
-        left.grid(axis="x", color="#e9edf0", linewidth=.8, zorder=0)
+        left.grid(axis="x", color=PALETTE["rule"], linewidth=.8, zorder=0)
         left.set_axisbelow(True)
-        left.tick_params(axis="both", colors="#5f666b", length=0, labelsize=10, pad=7)
+        left.tick_params(axis="both", colors=PALETTE["muted"], length=0, labelsize=10, pad=7)
         for spine in left.spines.values():
             spine.set_visible(False)
         for rect, count in zip(bars, counts):
-            left.text(count, rect.get_y() + rect.get_height() / 2, f"  {count}", va="center", color="#35424b", fontsize=10)
+            left.text(count, rect.get_y() + rect.get_height() / 2, f"  {count}", va="center", color=PALETTE["body"], fontsize=10)
         total = sum(counts)
         if total:
             visible = [i for i, n in enumerate(counts) if n]
             wedges, _ = right.pie([counts[i] for i in visible], colors=[colors[i] for i in visible],
                                   startangle=90, counterclock=False,
-                                  wedgeprops={"width": .34, "edgecolor": "white", "linewidth": 2})
-            right.text(0, .10, f"{total:,}", ha="center", va="center", color="#202426", fontsize=24)
-            right.text(0, -.18, "检测总数", ha="center", va="center", color="#5f666b", fontproperties=self.font, fontsize=10)
+                                  wedgeprops={"width": .34, "edgecolor": PALETTE["canvas"], "linewidth": 2})
+            right.text(0, .10, f"{total:,}", ha="center", va="center", color=PALETTE["ink"], fontsize=24)
+            right.text(0, -.18, "检测总数", ha="center", va="center", color=PALETTE["muted"], fontproperties=self.font, fontsize=10)
             legend = [f"{labels[i]} {counts[i] / total:.1%}" for i in visible]
             right.legend(wedges, legend, loc="upper center", bbox_to_anchor=(.5,-.06), ncol=2,
-                         frameon=False, prop=self.font, labelcolor="#46535c", fontsize=10,
+                         frameon=False, prop=self.font, labelcolor=PALETTE["body"], fontsize=10,
                          handlelength=1.1, columnspacing=1.2)
         else:
-            right.pie([1], colors=["#e8edf0"], wedgeprops={"width": .28, "edgecolor": "white"})
-            right.text(0, 0, "暂无数据", ha="center", va="center", color="#5f666b", fontproperties=self.font)
-        right.set_title("类别占比", loc="left", fontproperties=self.font, fontsize=12, color="#303b44", pad=15)
+            right.pie([1], colors=[PALETTE["card"]], wedgeprops={"width": .28, "edgecolor": PALETTE["canvas"]})
+            right.text(0, 0, "暂无数据", ha="center", va="center", color=PALETTE["muted"], fontproperties=self.font)
+        right.set_title("类别占比", loc="left", fontproperties=self.font, fontsize=12, color=PALETTE["ink"], pad=15)
         self.fig.subplots_adjust(left=.16, right=.96, top=.82, bottom=.19, wspace=.32)
         self.canvas.draw_idle()
 
@@ -605,11 +812,18 @@ class ComparePage(QWidget):
         self.input_path = None
         outer = page_layout(self)
         outer.addWidget(heading("模型对比", "同一图片、阈值与设备下顺序推理，对比当前结果与单次耗时"))
-
-        config, config_layout = card(margins=(14, 10, 14, 12), spacing=5)
-        row = QGridLayout()
-        row.setHorizontalSpacing(10)
-        row.setVerticalSpacing(4)
+        feature, feature_layout = card(name="heroFeature", margins=(32, 24, 32, 24), spacing=8)
+        feature_layout.addWidget(label("公开评估依据  /  SELECTION LOCK", "darkCaption"))
+        self.evidence_note = label("", "evidence")
+        self.evidence_note.setTextFormat(Qt.PlainText)
+        sources = f"选型依据：{LOCK_FILE.as_posix()}\n评估汇总：{SUMMARY_FILE.as_posix()}"
+        self.evidence_note.setToolTip(sources)
+        self.evidence_note.setAccessibleDescription(sources)
+        feature_layout.addWidget(self.evidence_note)
+        outer.addWidget(feature)
+        self.compare_anchor = section_title("01", "同图实测", "选择两份不同权重，统一输入与设备")
+        outer.addWidget(self.compare_anchor)
+        config, config_layout = card(name="settingsCard", margins=(24, 20, 24, 20), spacing=12)
         self.model_a = QComboBox()
         self.model_b = QComboBox()
         self.conf = QDoubleSpinBox()
@@ -620,17 +834,13 @@ class ComparePage(QWidget):
         self.device = QComboBox()
         self.device.addItem("CPU", "cpu")
         self.device.addItem("CUDA · GPU 0", "0")
-        for i, (title, widget) in enumerate((("模型 A", self.model_a), ("模型 B", self.model_b),
-                                              ("置信度阈值", self.conf), ("计算设备", self.device))):
-            row.addWidget(label(title, "field"), 0, i)
-            row.addWidget(widget, 1, i)
-        row.setColumnStretch(0, 2)
-        row.setColumnStretch(1, 2)
-        config_layout.addLayout(row)
-        outer.addWidget(config)
-
         controls = QHBoxLayout()
-        controls.setSpacing(8)
+        controls.setSpacing(12)
+        controls.addWidget(label("置信度", "field"))
+        controls.addWidget(self.conf)
+        controls.addWidget(label("计算设备", "field"))
+        controls.addWidget(self.device)
+        controls.addStretch()
         self.pick = button("选择图片", glyph="image")
         self.run = button("开始对比", "primary", "compare")
         self.stop = button("停止", "stop", "stop")
@@ -639,31 +849,31 @@ class ComparePage(QWidget):
         controls.addWidget(self.pick)
         controls.addWidget(self.run)
         controls.addWidget(self.stop)
-        controls.addWidget(self.file_label, 1)
-        outer.addLayout(controls)
+        config_layout.addLayout(controls)
+        config_layout.addWidget(self.file_label)
+        outer.addWidget(config)
         self.displays = {}
         self.metrics = {}
         self.detail_tables = {}
-        panes = QSplitter(Qt.Horizontal)
-        panes.setChildrenCollapsible(False)
-        for side in ("A", "B"):
-            box, group = card(f"模型 {side}", margins=(14, 13, 14, 12))
-            self.displays[side] = Preview("等待推理结果")
+        panes = QHBoxLayout()
+        panes.setSpacing(24)
+        for side, model in (("A", self.model_a), ("B", self.model_b)):
+            box, group = card(name="modelCard", margins=(24, 24, 24, 24), spacing=16)
+            group.addWidget(label(f"MODEL   /   {side}", "sectionLabel"))
+            group.addWidget(label(f"模型 {side}", "featureTitle"))
+            group.addWidget(model)
+            self.displays[side] = Preview("等待推理结果", "light", "compare")
+            self.displays[side].setMinimumHeight(214)
             self.metrics[side] = label("尚未开始对比", "metric")
-            self.detail_tables[side] = table(["类别", "置信度", "边界框"])
-            self.detail_tables[side].setMinimumHeight(150)
-            group.addWidget(self.displays[side], 3)
+            self.detail_tables[side] = table(["类别", "置信度", "边界框"], empty="当前图片的检测明细")
+            self.detail_tables[side].setMinimumHeight(152)
+            group.addWidget(self.displays[side], 1)
             group.addWidget(self.metrics[side])
-            group.addWidget(self.detail_tables[side], 2)
-            panes.addWidget(box)
-        panes.setSizes([500, 500])
-        outer.addWidget(panes, 1)
-        self.evidence_note = label("", "notice")
-        self.evidence_note.setTextFormat(Qt.PlainText)
-        sources = f"选型依据：{LOCK_FILE.as_posix()}\n评估汇总：{SUMMARY_FILE.as_posix()}"
-        self.evidence_note.setToolTip(sources)
-        self.evidence_note.setAccessibleDescription(sources)
-        outer.addWidget(self.evidence_note)
+            group.addWidget(self.detail_tables[side], 1)
+            panes.addWidget(box, 1)
+        outer.addLayout(panes)
+        outer.addWidget(footer_band("正式评估来自已发布的汇总表；同图推理的耗时和检测框不能替代数据集 mAP。"))
+        outer.addStretch()
         self.pick.clicked.connect(self.pick_input)
         self.run.clicked.connect(host.start_compare)
         self.stop.clicked.connect(host.stop_job)
@@ -717,35 +927,61 @@ class KnowledgePage(QWidget):
     def __init__(self):
         super().__init__()
         outer = page_layout(self)
-        outer.addWidget(heading("分类知识", "四类垃圾的识别范围、常见示例与正确投放方式"))
-        categories = QGridLayout()
-        categories.setHorizontalSpacing(12)
-        categories.setVerticalSpacing(10)
+        outer.addWidget(heading("分类知识", "一本简明的校园垃圾分类手册。四类范围、实例与投放建议均来自本地分类定义。"))
+        self.categories = QGridLayout()
+        self.categories.setHorizontalSpacing(24)
+        self.categories.setVerticalSpacing(24)
+        self.feature_tiles = []
         for cid, info in CATEGORY_INFO.items():
-            tile, inner = card(name="categoryCard", margins=(15, 12, 15, 12), spacing=4)
+            tile, inner = card(name="categoryCard", margins=(32, 24, 32, 24), spacing=12)
             top = QHBoxLayout()
             marker = QFrame()
-            marker.setFixedSize(11, 11)
-            marker.setStyleSheet(f"background:{info['color_hex']}; border-radius:5px;")
+            marker.setFixedSize(14, 14)
+            marker.setStyleSheet(f"background:{info['color_hex']}; border-radius:7px;")
             top.addWidget(marker)
-            top.addWidget(label(info["zh"], "cardTitle"))
             top.addStretch()
-            top.addWidget(label(f"类别 {cid}", "caption"))
+            top.addWidget(label(f"FIELD CARD    {cid + 1:02d}", "sectionLabel"))
             inner.addLayout(top)
+            inner.addWidget(label(info["zh"], "featureTitle"))
             inner.addWidget(label("示例 · " + "、".join(info["examples"]), "caption"))
             inner.addWidget(label(info["advice"]))
-            categories.addWidget(tile, cid // 2, cid % 2)
-        categories.setColumnStretch(0, 1)
-        categories.setColumnStretch(1, 1)
-        outer.addLayout(categories)
-        outer.addWidget(label("易错物品参考 · 仅供人工分类判断，不代表模型能够自动识别这些具体物品。", "notice"))
-        tips_card, tips_layout = card("常见易错物品")
+            inner.addStretch()
+            self.feature_tiles.append(tile)
+        self._columns = 0
+        self.reflow(3)
+        outer.addLayout(self.categories)
+        outer.addSpacing(16)
+        callout, callout_inner = card(name="calloutCard", margins=(32, 32, 32, 32), spacing=8)
+        callout_inner.addWidget(label("拿不准的时候，先核对再投放。", "sectionTitle"))
+        callout_inner.addWidget(label("易错物品参考 · 仅供人工分类判断，不代表模型能够自动识别这些具体物品。", "heroBody"))
+        outer.addWidget(callout)
+        outer.addWidget(section_title("02", "常见易错物品"))
+        tips_card, tips_layout = card(name="card", margins=(24, 24, 24, 24))
         self.tips = table(["物品", "参考类别", "判断说明"], wrapped=True)
         fill_table(self.tips, [(key, CLASS_NAMES_ZH[val["id"]], val["note"]) for key, val in COMMON_MISTAKES.items()])
         self.tips.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
         self.tips.schedule_fit()
+        self.tips.setMinimumHeight(340)
         tips_layout.addWidget(self.tips, 1)
-        outer.addWidget(tips_card, 1)
+        outer.addWidget(tips_card)
+        outer.addWidget(footer_band("请以本地垃圾分类规定和人工核对为准，模型仅提供识别辅助。"))
+        outer.addStretch()
+
+    def reflow(self, columns):
+        if columns == self._columns:
+            return
+        self._columns = columns
+        for i in range(3):
+            self.categories.setColumnStretch(i, int(i < columns))
+        for i, tile in enumerate(self.feature_tiles):
+            self.categories.removeWidget(tile)
+            self.categories.addWidget(tile, i // columns, i % columns)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "feature_tiles"):
+            self.reflow(3 if event.size().width() >= 1100 else 2)
+
 
 class MainWindow(QMainWindow):
     def __init__(self, repo_root=REPO_ROOT, database=None, detector_factory=default_detector_factory,
@@ -763,40 +999,33 @@ class MainWindow(QMainWindow):
         self._close_pending = False
 
         self.setWindowTitle("校园垃圾智能分类识别系统")
-        self.setWindowIcon(icon("brand", "#0b57d0", 34))
+        self.setWindowIcon(icon("brand", PALETTE["ink"], 34))
         self.resize(1320, 830)
         self.setMinimumSize(980, 660)
         central = QWidget()
         central.setObjectName("shell")
-        shell = QHBoxLayout(central)
+        shell = QVBoxLayout(central)
         shell.setContentsMargins(0, 0, 0, 0)
         shell.setSpacing(0)
         self.nav = QWidget()
         self.nav.setObjectName("nav")
-        self.nav.setFixedWidth(212)
-        nav_layout = QVBoxLayout(self.nav)
-        nav_layout.setContentsMargins(13, 22, 13, 18)
-        nav_layout.setSpacing(7)
-        brand_row = QHBoxLayout()
-        brand_row.setSpacing(7)
+        self.nav.setFixedHeight(64)
+        header = QHBoxLayout(self.nav)
+        header.setContentsMargins(24, 0, 24, 0)
+        bar = QWidget()
+        bar.setMaximumWidth(1200)
+        nav_layout = QHBoxLayout(bar)
+        nav_layout.setContentsMargins(0, 0, 0, 0)
+        nav_layout.setSpacing(12)
         self.logo = QLabel()
-        self.logo.setPixmap(icon("brand", "#0b57d0", 31).pixmap(31, 31))
-        self.logo.setFixedSize(34, 35)
+        self.logo.setPixmap(icon("brand", PALETTE["ink"], 28).pixmap(28, 28))
+        self.logo.setFixedSize(34, 36)
         self.logo.setAlignment(Qt.AlignCenter)
-        brand_row.addWidget(self.logo)
+        nav_layout.addWidget(self.logo)
         self.brand = label("校园智分", "navBrand")
         self.brand.setWordWrap(False)
-        brand_row.addWidget(self.brand, 1)
-        self.rail_toggle = button("", "railToggle", "rail")
-        self.rail_toggle.setFixedSize(34, 34)
-        self.rail_toggle.setToolTip("折叠／展开导航")
-        self.rail_toggle.setAccessibleName("折叠／展开导航")
-        brand_row.addWidget(self.rail_toggle)
-        nav_layout.addLayout(brand_row)
-        self.brand_sub = label("Campus Waste AI", "navSub")
-        self.brand_sub.setContentsMargins(7, 0, 0, 0)
-        nav_layout.addWidget(self.brand_sub)
-        nav_layout.addSpacing(20)
+        nav_layout.addWidget(self.brand)
+        nav_layout.addSpacing(16)
 
         self.pages = QStackedWidget()
         self.pages.setObjectName("pages")
@@ -807,12 +1036,17 @@ class MainWindow(QMainWindow):
         self.knowledge = KnowledgePage()
         self.nav_buttons = []
         self.nav_labels = []
+        self.compact_menu = button("导航", "menuButton")
+        self.menu = QMenu(self.compact_menu)
+        self.compact_menu.setMenu(self.menu)
+        self.compact_menu.setAccessibleName("页面导航")
+        self.compact_menu.setToolTip("打开五个页面的导航菜单")
+        self.nav_actions = []
         for title, glyph, pane in (("智能检测", "scan", self.detection), ("检测记录", "history", self.history),
                                     ("数据统计", "stats", self.statistics), ("模型对比", "compare", self.compare),
                                     ("分类知识", "book", self.knowledge)):
             index = self.pages.addWidget(pane)
-            btn = button(title, "navButton", glyph)
-            btn.setIconSize(QSize(21, 21))
+            btn = button(title, "navButton")
             btn.setCheckable(True)
             btn.setToolTip(title)
             btn.setAccessibleName(title)
@@ -820,16 +1054,20 @@ class MainWindow(QMainWindow):
             self.nav_buttons.append(btn)
             self.nav_labels.append(title)
             nav_layout.addWidget(btn)
-        nav_layout.addStretch(1)
-        self.local_badge = label("●  本地运行", "badge")
-        self.local_badge.setAlignment(Qt.AlignCenter)
+            action = self.menu.addAction(icon(glyph), title)
+            action.triggered.connect(lambda checked=False, i=index: self.select_page(i))
+            action.setCheckable(True)
+            self.nav_actions.append(action)
+        nav_layout.addWidget(self.compact_menu)
+        nav_layout.addStretch()
+        self.local_badge = label("●  本地运行", "caption")
+        self.local_badge.setWordWrap(False)
         nav_layout.addWidget(self.local_badge)
-        self.footer = label("四类垃圾 · 记录保存在本机", "navSub")
-        self.footer.setAlignment(Qt.AlignCenter)
-        nav_layout.addWidget(self.footer)
-        self._nav_compact = False
-        self._nav_manual = None
-        self.rail_toggle.clicked.connect(self.toggle_navigation)
+        self.nav_start = button("开始识别", "primary")
+        self.nav_start.clicked.connect(self.open_detection)
+        nav_layout.addWidget(self.nav_start)
+        header.addWidget(bar, 1)
+        self._nav_compact = None
         shell.addWidget(self.nav)
         shell.addWidget(self.pages, 1)
         self.setCentralWidget(central)
@@ -838,8 +1076,9 @@ class MainWindow(QMainWindow):
             combo.currentIndexChanged.connect(self._model_changed)
         self.refresh_models()
         self.select_page(0)
-        if self.detection.image_btn.isEnabled():
-            self.detection.image_btn.setFocus(Qt.OtherFocusReason)
+        self.set_navigation_compact(self.width() < 1100)
+        # Focus the first hero action, not a widget below the first viewport.
+        self.detection.hero_cta.setFocus(Qt.OtherFocusReason)
         self.statusBar().showMessage("就绪 · 默认 CPU 推理；训练期间请勿选择 CUDA。")
 
     def set_navigation_compact(self, compact):
@@ -847,27 +1086,26 @@ class MainWindow(QMainWindow):
         if compact == self._nav_compact:
             return
         self._nav_compact = compact
-        self.nav.setFixedWidth(72 if compact else 212)
-        for widget in (self.logo, self.brand, self.brand_sub, self.local_badge, self.footer):
-            widget.setVisible(not compact)
-        for btn, title in zip(self.nav_buttons, self.nav_labels):
-            btn.setText("" if compact else title)
-            btn.setProperty("compact", compact)
-            polish(btn)
-
-    def toggle_navigation(self):
-        self._nav_manual = not self._nav_compact
-        self.set_navigation_compact(self._nav_manual)
+        for btn in self.nav_buttons:
+            btn.setVisible(not compact)
+        self.compact_menu.setVisible(compact)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if hasattr(self, "_nav_manual") and self._nav_manual is None:
-            self.set_navigation_compact(event.size().width() < 1120)
+        if hasattr(self, "_nav_compact"):
+            self.set_navigation_compact(event.size().width() < 1100)
+
+    def open_detection(self):
+        self.select_page(0)
+        jump_to(self.detection, self.detection.workflow_anchor)
 
     def select_page(self, index):
         self.pages.setCurrentIndex(index)
-        for i, btn in enumerate(self.nav_buttons):
+        for i, (btn, action) in enumerate(zip(self.nav_buttons, self.nav_actions)):
             btn.setChecked(i == index)
+            action.setChecked(i == index)
+        self.compact_menu.setText(self.nav_labels[index] + " · 导航")
+        self.pages.currentWidget().scroller.verticalScrollBar().setValue(0)
         if self.pages.currentWidget() is self.history:
             self.history.refresh()
         elif self.pages.currentWidget() is self.statistics:
@@ -928,6 +1166,14 @@ class MainWindow(QMainWindow):
         actual = (f"本次选择：{selected.experiment_id or '手选文件'} / {selected.path.name}（文件哈希未核验）"
                   if selected else "本次未选择权重，请选择本地文件后再检测。")
         self.detection.model_note.setText(f"{decision}  |  {actual}")
+        self.detection.hero_model.setText(candidate or "尚未确认")
+        if self.evidence.val and self.evidence.test:
+            self.detection.hero_metrics.setText(
+                f"公开验证 · {self.evidence.val.images} 张\n"
+                f"mAP50 {self.evidence.val.map50:.2%}    /    mAP50-95 {self.evidence.val.map50_95:.2%}")
+        else:
+            self.detection.hero_metrics.setText("正式评估不可显示：" + self.evidence.problem)
+        self.detection.hero_state.setText(f"{decision}\n{actual}")
         for combo in (self.detection.model, self.compare.model_a, self.compare.model_b):
             entry = self._entry(combo)
             combo.setToolTip(str(entry.path) if entry else "请选择本地四类模型权重")

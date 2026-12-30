@@ -114,8 +114,10 @@ def test_app_entry_uses_selection_not_catalog_order(tmp_path, reports, qt_app, m
             seen["card"] = w.compare.evidence_note.text()
             seen["source"] = w.compare.evidence_note.toolTip()
             seen["visible"] = w.compare.evidence_note.isVisible() and w.pages.count() == 5
-            r = w.compare.evidence_note.geometry()
-            seen["fits"] = w.compare.rect().contains(r) and w.width() <= 1024 and w.height() <= 700
+            from PyQt5.QtCore import QPoint
+            r = w.compare.evidence_note.mapTo(w.compare.scroller.viewport(), QPoint(0, 0))
+            seen["fits"] = (r.y() >= 0 and r.y()+w.compare.evidence_note.height() <= w.compare.scroller.viewport().height()
+                            and w.width() <= 1024 and w.height() <= 700)
             for combo, index in ((w.detection.model, 0), (a, 0), (b, 1)):
                 combo.setCurrentIndex(index)
             w.refresh_models()

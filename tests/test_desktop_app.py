@@ -211,8 +211,8 @@ def test_gpu_selection_respects_tracked_training(tmp_path,qapp,monkeypatch):
         w.close()
 
 
-def test_gemini_visual_shell_compact_and_accessible(tmp_path, qapp):
-    """Navigation can collapse without losing page access; filters stay usable."""
+def test_editorial_visual_shell_compact_and_accessible(tmp_path, qapp):
+    """Top navigation adapts to width while preserving all five page actions."""
     w = MainWindow(repo_root=tmp_path, database=tmp_path/"visual.db",
                    detector_factory=FakeDetector)
     w.resize(1024, 700)
@@ -220,22 +220,86 @@ def test_gemini_visual_shell_compact_and_accessible(tmp_path, qapp):
     qapp.processEvents()
     try:
         assert w.pages.count() == 5
-        assert w._nav_compact and w.nav.width() == 72
-        assert all(b.text() == "" and b.toolTip() and not b.icon().isNull()
-                   for b in w.nav_buttons)
-        w.nav_buttons[1].click()
+        assert w._nav_compact and w.nav.height() == 64
+        assert w.compact_menu.isVisible() and all(not b.isVisible() for b in w.nav_buttons)
+        assert all(a.text() and not a.icon().isNull() for a in w.nav_actions)
+        w.nav_actions[1].trigger()
         assert w.pages.currentWidget() is w.history
-        assert w.nav_buttons[1].isChecked()
+        assert w.nav_buttons[1].isChecked() and w.nav_actions[1].isChecked()
         w.history.date_on.setChecked(True)
         assert w.history.start.isEnabled() and w.history.end.isEnabled()
         w.history.date_on.setChecked(False)
         assert not w.history.start.isEnabled() and not w.history.end.isEnabled()
-        w.rail_toggle.click()
-        assert not w._nav_compact and w.nav.width() == 212
-        assert all(b.text() for b in w.nav_buttons)
+        w.resize(1320, 830)
+        qapp.processEvents()
+        assert not w._nav_compact and w.nav.height() == 64
+        assert all(b.isVisible() and b.text() for b in w.nav_buttons)
         w.nav_buttons[4].click()
+        qapp.processEvents()
+        assert w.knowledge._columns == 3
         assert w.knowledge.tips.rowCount() > 0
         assert w.knowledge.tips.textElideMode() == Qt.ElideNone
+        w.resize(1024, 700)
+        qapp.processEvents()
+        assert w.knowledge._columns == 2
+    finally:
+        w.close()
+        qapp.processEvents()
+
+
+@pytest.mark.parametrize("size", [(1320, 830), (1024, 700)])
+def test_editorial_sections_fit_and_remain_interactive(tmp_path, qapp, size):
+    from PyQt5.QtCore import QPoint
+    from PyQt5.QtWidgets import QLabel
+    from src.app import SECTIONS, fill_table, jump_to
+    w = MainWindow(repo_root=tmp_path, database=tmp_path / "layout.db",
+                   detector_factory=FakeDetector)
+    try:
+        w.resize(*size)
+        w.show()
+        for i, (title, _) in enumerate(SECTIONS.items()):
+            w.nav_actions[i].trigger()
+            qapp.processEvents()
+            page = w.pages.currentWidget()
+            assert (w.width(), w.height()) == size
+            assert w.nav.height() == 64
+            assert page.content.width() <= 1200
+            assert page.content.width() <= page.scroller.viewport().width()
+            if i:
+                assert page.findChild(QLabel, "heading").text() == title
+            else:
+                assert page.hero_title.objectName() == "heroTitle"
+                assert page.hero_cta.height() >= 40
+        w.nav_actions[0].trigger()
+        qapp.processEvents()
+        w.detection.hero_cta.click()
+        qapp.processEvents()
+        scroll = w.detection.scroller
+        assert scroll.verticalScrollBar().value() > 0
+        point = w.detection.workflow_anchor.mapTo(scroll.viewport(), QPoint(0, 0))
+        assert 0 <= point.y() < 60
+        assert w.detection.model.height() >= 40
+        grid = w.detection.details
+        assert grid.empty_message and grid.accessibleDescription() == grid.empty_message
+        fill_table(grid, [("可回收物", "90%", "1, 2, 3, 4", "测试夹具")])
+        assert not grid.accessibleDescription() and grid.rowCount() == 1
+        fill_table(grid, [])
+        assert grid.empty_message and grid.accessibleDescription() == grid.empty_message
+        assert w.detection.original.mode == w.detection.annotated.mode == "dark"
+        assert w.detection.original.rect().height() >= w.detection.original.minimumHeight()
+        jump_to(w.detection, w.detection.result_anchor)
+        pos = w.detection.result_anchor.mapTo(scroll.viewport(), QPoint(0, 0))
+        # Near the end of the page Qt clamps the anchor to the available scroll range.
+        assert 0 <= pos.y() < 60 or (scroll.verticalScrollBar().value() == scroll.verticalScrollBar().maximum()
+                                    and 0 <= pos.y() < scroll.viewport().height() // 3)
+        w.nav_actions[3].trigger()
+        qapp.processEvents()
+        assert w.compare.evidence_note.isVisible() and w.compare.evidence_note.objectName() == "evidence"
+        pos = w.compare.evidence_note.mapTo(w.compare.scroller.viewport(), QPoint(0, 0))
+        assert 0 <= pos.y() and pos.y()+w.compare.evidence_note.height() <= w.compare.scroller.viewport().height()
+        w.nav_start.click()
+        qapp.processEvents()
+        assert w.pages.currentWidget() is w.detection and scroll.verticalScrollBar().value() > 0
     finally:
         w.close()
         qapp.processEvents()
