@@ -114,7 +114,7 @@ def build_progress_board(manifests_root) -> dict:
         for row in rows:
             sha = row.get("sha256")
             if sha is not None:
-                sha_str = str(sha).strip()
+                sha_str = str(sha).strip().lower()
                 if sha_str:
                     unique_shas.add(sha_str)
 
@@ -147,11 +147,12 @@ def build_progress_board(manifests_root) -> dict:
                 if 0 <= cls < len(cc.CLASSES):
                     boxes_by_class[cc.CLASSES[cls]] += 1
 
+    unique_image_count = len(unique_shas)
     batches = sorted(batches)
     weakest_classes = sorted(boxes_by_class, key=lambda cls: boxes_by_class[cls])
     return {
         "confirmed_rows_total": confirmed_rows_total,
-        "unique_image_count": len(unique_shas),
+        "unique_image_count": unique_image_count,
         "batch_count": len(batches),
         "batches": batches,
         "distinct_dates_count": len(dates),
@@ -160,7 +161,7 @@ def build_progress_board(manifests_root) -> dict:
         "weakest_classes": weakest_classes,
         "missing_snapshot_labels": missing_snapshot_labels,
         "targets": dict(_TARGETS),
-        "remaining_to_min_images": max(0, 800 - confirmed_rows_total),
+        "remaining_to_min_images": max(0, _TARGETS["target_min_images"] - unique_image_count),
     }
 
 
@@ -424,7 +425,7 @@ def main(argv=None) -> int:
         f"{progress['distinct_locations_count']} 个拍摄地点；"
         f"四类框数：{boxes_text}；"
         f"最缺类别（由少到多）：{weakest_text}；"
-        f"距离 800 张目标还差 {progress['remaining_to_min_images']} 张。"
+        f"按去重图数计算，距离 {progress['targets']['target_min_images']} 张目标还差 {progress['remaining_to_min_images']} 张。"
     )
     return 0
 

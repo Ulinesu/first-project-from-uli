@@ -444,7 +444,7 @@ def test_prepare_confirm_closed_loop_sticky_exclusion_and_gates(work_dir, monkey
         )
     assert sum(progress["boxes_by_class"].values()) == snapshot_box_total
     assert progress["remaining_to_min_images"] == max(
-        0, 800 - progress["confirmed_rows_total"]
+        0, progress["targets"]["target_min_images"] - progress["unique_image_count"]
     )
 
     # 未知排除 stem 必须抛错，且既有确认清单字节不变。
@@ -769,3 +769,23 @@ def test_labelimg_canvas_paint_does_not_crash_while_drawing(work_dir):
                 app.processEvents()
             except Exception:
                 pass
+
+
+@pytest.mark.parametrize(
+    "batch_digests, rows, unique, gap",
+    [
+        ([["a" * 64, "b" * 64], ["  " + "A" * 64 + " "]], 3, 2, 798),
+        ([["a" * 64, "A" * 64, "", "  ", None]], 5, 1, 799),
+        ([[f"{i:064x}" for i in range(800)]], 800, 800, 0),
+        ([[f"{i:064x}" for i in range(801)]], 801, 801, 0),
+    ],
+    ids=["cross-batch", "within-batch-and-missing", "at-target", "above-target"],
+)
+def test_progress_counts_unique_confirmed_images(tmp_path, batch_digests, rows, unique, gap):
+    for i, digests in enumerate(batch_digests):
+        manifest = tmp_path / str(i) / "campus_confirmed.csv"
+        cc.write_manifest_rows(manifest, [{"sha256": digest} for digest in digests])
+    board = build_progress_board(tmp_path)
+    assert board["confirmed_rows_total"] == rows
+    assert board["unique_image_count"] == unique
+    assert board["remaining_to_min_images"] == gap
