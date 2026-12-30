@@ -22,7 +22,8 @@ py -3.10 -B -S tools/venv_py_boot.py -m src.app --db ".cache/desktop_demo.db"
 - 选择 CUDA · GPU 0 前应确认 GPU 可用、没有并行训练。若现有项目顺序训练日志报告且检测到 Python 训练进程在线，应用拒绝开始 GPU 推理；对其他未由本项目脚本记录的任务仍须自行确认。推理失败/模型不兼容会显示错误，可切回 CPU。
 - “刷新模型”读取 weights/ 中明确归档的 E0_best.pt～E6_best.pt，以及 runs/train/ 对应组具备完整 epoch CSV、最终图和非空 best.pt 的已完成运行；E0 也兼容历史目录 runs/detect/runs/train/E0_yolov8n。模型加载前检查四类名称顺序。
 - 不自动加载正在训练的 best.pt / last.pt、预标注模型 prelabel.pt、官方 COCO 默认权重、旧 150 轮归档或 YOLOv5s/C1 旧版运行权重。自选模型也必须是本项目四类、兼容 Ultralytics 的模型。仅加载自己训练或可信渠道的 .pt 权重；不要加载来历不明的可序列化权重文件。
-- 未完成正式选型之前，模型栏只是可用权重清单，不把 E3/E4 或其他候选宣称为最终 E6。正式消融结论以统一真实验证/测试数据的独立评估为准。
+- **部署候选是 E0（YOLOv8n 基线）**。依据是公开四分类验证集的[选型锁](results/public4_eval_20261230/selection_lock.json)。首次打开时优先选择本机目录中对应实验的权重；若它缺失，界面不把其他文件当作 E0，请手动选模型。重新刷新保留仍可用的选择。
+- “本次选择”是将交给推理器的文件，鼠标悬停模型框可看路径。按目录识别出的实验编号不是权重哈希校验；即便文件也叫 `E0_best.pt`，也不能据此给它归属正式评估成绩。缺少有效选型锁时仍可使用本地模型，但没有正式推荐。
 
 界面采用 Gemini-inspired 的浅色设计语言：暖白画布、柔和天空蓝主操作、圆角卡片和胶囊按钮、键盘焦点、原创线性图标；小于 1120 像素时导航栏自动折叠，也可手动切换。主题与图标位于 `src/ui_theme.py`、`src/ui_assets/`，未引入外部联网服务，原检测、记录与统计口径保持不变。
 
@@ -33,8 +34,14 @@ py -3.10 -B -S tools/venv_py_boot.py -m src.app --db ".cache/desktop_demo.db"
 | 智能检测 | 选择模型、阈值、CPU/GPU；单图、批量图片、视频或摄像头启动；原图/标注图、置信度、四类结果、投放建议和耗时/FPS显示 |
 | 检测记录 | SQLite 按日期、类别、来源筛选；选中记录查看目标框明细；导出 UTF-8 BOM CSV |
 | 数据统计 | 已保存记录数量、四类检测框柱状图和占比图；可沿用记录页筛选 |
-| 模型对比 | 同一图片、同一阈值与设备依次运行两个模型，分别显示结果图、逐框置信度和单次推理耗时；不计算实验 mAP |
+| 模型对比 | 同图、同阈值、同设备顺序推理：框、置信度和单次耗时只针对当前图片。页底另列已发布的公开验证/测试指标，不在桌面端计算实验 mAP |
 | 分类知识 | 由 category_map.py 读取四类示例、投放提示与易错物品表；不假称模型可自动识别这些细类 |
+
+### 怎样读模型对比页
+
+页底的指标来自公开四分类[统一汇总表](results/public4_eval_20261230/summary.csv)，不是左右两个模型的单图“准确率”。在 E0 的行里，按 **mAP50 / mAP50-95** 顺序，验证集（369 张）是 **70.95% / 45.35%**，测试集（137 张）是 **55.49% / 35.05%**。E0 在看这轮测试结果前已按验证集锁定，不根据测试集重新选型。这两组都不是校园实拍得分；校园泛化需用独立实拍集另验。
+
+把鼠标停在指标区可查看两个来源文件的相对路径。选型记录无效、汇总行缺失/重复、或两份文件的验证指标不一致时，不显示正式分数；不会用 `runs/` 的训练末轮指标补位。手选模型不会改变选型记录，也不会把 E0 的分数归给手选文件。详细协议见[评估报告](results/public4_eval_20261230/public4_evaluation_report.md)。
 
 ### 输入与停止
 
@@ -59,6 +66,7 @@ src/
   app.py               # 桌面入口：检测、记录、统计、对比、知识页
   inference_worker.py  # 后台 QThread、输入解码、停止和错误处理
   model_catalog.py     # 完成实验的本地模型检索
+  model_evidence.py    # 只读公开选型锁与统一汇总，不读取权重内容
   records.py           # SQLite 事务、筛选、CSV与统计
   detector.py          # 原有 YOLO 推理内核
   category_map.py      # 原有四类唯一事实源
@@ -75,7 +83,7 @@ $env:QT_QPA_PLATFORM = "offscreen"
 $env:CUDA_VISIBLE_DEVICES = "-1"
 $env:OMP_NUM_THREADS = "1"
 $env:MPLCONFIGDIR = Join-Path (Get-Location) ".cache/mpl_cache"
-py -3.10 -B -S tools/venv_py_boot.py -m pytest tests/test_desktop_app.py -q -p no:cacheprovider
+py -3.10 -B -S tools/venv_py_boot.py -m pytest tests/test_desktop_app.py tests/test_model_evidence.py -q -p no:cacheprovider
 ~~~
 
 测试覆盖 SQLite事务/CSV/类别筛选，模型选择、Unicode文件名、损坏输入、批量、模拟视频和摄像头的停止释放、同图模型对比、五页离屏 GUI 和快照统计。真实物理摄像头、用户电脑上的视频编码兼容性仍须手动核对；测试通过不等于毕设模型准确率。
@@ -88,6 +96,7 @@ py -3.10 -B -S tools/venv_py_boot.py -m pytest tests/test_desktop_app.py -q -p n
 | 批量正常图与损坏/缺失图 | 合成输入 + mock |
 | 模型加载、四类别名称检查、标注图 | 真实已完成 E2 + 合成输入，CPU |
 | 缺权重按钮禁用 | 无权重测试目录 |
+| 验证锁、汇总一致性、缺少候选、手选保持、入口显示 | 临时报告、模拟权重与 Qt 离屏窗口 |
 | 视频读取及帧编号 | 合成 AVI + 真实 OpenCV 解码 + mock 模型 |
 | 摄像头停止及释放 | 模拟设备与线程停止逻辑 |
 | 摄像头打不开 | 模拟错误分支 |

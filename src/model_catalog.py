@@ -12,6 +12,7 @@ from pathlib import Path
 class ModelEntry:
     name: str
     path: Path
+    experiment_id: str | None = None  # Catalog identity, not verification of local weight bytes.
 
 
 RUN_DIRS = {"E0_yolov8n","E1_ghost","E2_cbam","E3_wiou","E4_ghost_cbam","E5_cbam_wiou","E6_improved","E6_final"}
@@ -66,7 +67,7 @@ def discover_models(root: str | Path) -> list[ModelEntry]:
     # Excludes prelabel, raw COCO weights, old archives, legacy YOLOv5 (C1),
     # partial live training checkpoints and automatically numbered reruns.
     # Users may explicitly browse other compatible four-class YOLOv8 weights.
-    return [ModelEntry(NAMES[key], found[key]) for key in NAMES if key in found]
+    return [ModelEntry(NAMES[key], found[key], key) for key in NAMES if key in found]
 
 
 def tracked_training_active(root: str | Path) -> bool:

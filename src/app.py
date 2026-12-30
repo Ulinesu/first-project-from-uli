@@ -26,6 +26,7 @@ from src.inference_worker import (
     InferenceThread, Job, default_capture, default_detector_factory, save_color,
 )
 from src.model_catalog import ModelEntry, discover_models, tracked_training_active
+from src.model_evidence import LOCK_FILE, SUMMARY_FILE, read_model_evidence
 from src.records import RecordFilter, Records
 from src.ui_theme import STYLE, card, icon, polish
 
@@ -257,6 +258,9 @@ class DetectionPage(QWidget):
         settings.addWidget(self.device, 1, 4)
         settings.setColumnStretch(0, 1)
         config_layout.addLayout(settings)
+        self.model_note = label("", "caption")
+        self.model_note.setTextFormat(Qt.PlainText)
+        config_layout.addWidget(self.model_note)
         outer.addWidget(config)
 
         row = QHBoxLayout()
@@ -654,11 +658,30 @@ class ComparePage(QWidget):
             panes.addWidget(box)
         panes.setSizes([500, 500])
         outer.addWidget(panes, 1)
-        outer.addWidget(label("本页仅比较当前推理，不保存到累计统计，也不代表实验 mAP；正式模型评估请使用统一验证和测试集。", "notice"))
+        self.evidence_note = label("", "notice")
+        self.evidence_note.setTextFormat(Qt.PlainText)
+        sources = f"选型依据：{LOCK_FILE.as_posix()}\n评估汇总：{SUMMARY_FILE.as_posix()}"
+        self.evidence_note.setToolTip(sources)
+        self.evidence_note.setAccessibleDescription(sources)
+        outer.addWidget(self.evidence_note)
         self.pick.clicked.connect(self.pick_input)
         self.run.clicked.connect(host.start_compare)
         self.stop.clicked.connect(host.stop_job)
         self.set_busy(False)
+
+    def show_evidence(self, evidence):
+        heading = (f"公开四分类评估 · 部署候选 {evidence.selected_id} 由验证集锁定，测试集不参与选型。"
+                   if evidence.selected_id else "公开四分类评估 · 正式候选未确认。")
+        if evidence.val and evidence.test:
+            def scores(split):
+                return f"{split.images} 张：{split.map50:.2%} / {split.map50_95:.2%}"
+            detail = (f"mAP50 / mAP50-95    验证集 {scores(evidence.val)}"
+                      f"    |    测试集 {scores(evidence.test)}")
+        else:
+            detail = "未显示正式指标：" + evidence.problem
+        self.evidence_note.setText(
+            f"{heading}\n{detail}\n这些指标不是本次单图结果，也不是校园实拍精度。悬停可查看评估文件路径。"
+        )
 
     def pick_input(self):
         path, _ = QFileDialog.getOpenFileName(self, "选择同一张图片", "", IMAGE_FILTER)
@@ -811,6 +834,8 @@ class MainWindow(QMainWindow):
         shell.addWidget(self.pages, 1)
         self.setCentralWidget(central)
         self.setStyleSheet(STYLE)
+        for combo in (self.detection.model, self.compare.model_a, self.compare.model_b):
+            combo.currentIndexChanged.connect(self._model_changed)
         self.refresh_models()
         self.select_page(0)
         if self.detection.image_btn.isEnabled():
@@ -854,36 +879,69 @@ class MainWindow(QMainWindow):
         return entry if isinstance(entry, ModelEntry) else None
 
     def refresh_models(self):
+        self.evidence = read_model_evidence(self.root)
         models = discover_models(self.root)
-        known = {str(x.path.resolve()) for x in models}
-        models += [x for x in self.manual_models if str(x.path.resolve()) not in known]
+        known = {entry.path for entry in models}
+        models.extend(entry for entry in self.manual_models
+                      if entry.path not in known and entry.path.is_file())
+        candidate = self.evidence.selected_id
+        preferred = next((i for i, m in enumerate(models)
+                          if candidate and m.experiment_id == candidate), -1)
+        self.candidate_available = preferred != -1
         for combo in (self.detection.model, self.compare.model_a, self.compare.model_b):
-            current = self._entry(combo)
-            combo.clear()
-            for entry in models:
-                combo.addItem(entry.name, entry)
-            if current:
+            previous = self._entry(combo)
+            index = next((i for i, m in enumerate(models) if previous and m.path == previous.path), None)
+            if index is None:
+                if combo is self.compare.model_b:
+                    index = next((i for i in reversed(range(len(models)))
+                                  if i != self.compare.model_a.currentIndex()), -1)
+                else:
+                    # If the locked experiment is missing, let the user opt into another.
+                    index = preferred if candidate else (0 if models else -1)
+            blocked = combo.blockSignals(True)
+            try:
+                combo.clear()
                 for i, entry in enumerate(models):
-                    if entry.path == current.path:
-                        combo.setCurrentIndex(i)
-                        break
-            elif combo is self.compare.model_b:
-                for i in reversed(range(len(models))):
-                    if i != self.compare.model_a.currentIndex():
-                        combo.setCurrentIndex(i)
-                        break
-        self._sync_model_availability()
+                    combo.addItem(entry.name, entry)
+                    combo.setItemData(i, str(entry.path), Qt.ToolTipRole)
+                combo.setCurrentIndex(index)
+            finally:
+                combo.blockSignals(blocked)
+
+        self.compare.show_evidence(self.evidence)
+        self._model_changed()
+        empty = "暂无已完成的四类模型，请通过“选权重”选择兼容模型。"
         if not models:
-            self.detection.progress.setText("暂无已完成的四类模型，请通过“选择权重”选择兼容模型。")
+            self.detection.progress.setText(empty)
+        elif self.detection.progress.text() == empty:
+            self.detection.progress.setText("模型列表已更新。")
+
+    def _model_changed(self):
+        candidate = self.evidence.selected_id
+        if candidate:
+            decision = f"部署候选：{candidate}（公开验证集锁定）"
+            if not self.candidate_available:
+                decision += f"；本机未发现 {candidate} 目录权重"
+        else:
+            decision = "正式候选未确认：" + self.evidence.problem
+        selected = self._entry(self.detection.model)
+        actual = (f"本次选择：{selected.experiment_id or '手选文件'} / {selected.path.name}（文件哈希未核验）"
+                  if selected else "本次未选择权重，请选择本地文件后再检测。")
+        self.detection.model_note.setText(f"{decision}  |  {actual}")
+        for combo in (self.detection.model, self.compare.model_a, self.compare.model_b):
+            entry = self._entry(combo)
+            combo.setToolTip(str(entry.path) if entry else "请选择本地四类模型权重")
+        self._sync_model_availability()
 
     def _sync_model_availability(self):
         if self.worker is not None:
             return
-        valid = self.detection.model.count() > 0
-        for control in (self.detection.image_btn,self.detection.batch_btn,
-                        self.detection.video_btn,self.detection.camera_btn):
+        valid = self._entry(self.detection.model) is not None
+        for control in (self.detection.image_btn, self.detection.batch_btn,
+                        self.detection.video_btn, self.detection.camera_btn):
             control.setEnabled(valid)
-        self.compare.run.setEnabled(self.compare.model_a.count() > 1)
+        a, b = self._entry(self.compare.model_a), self._entry(self.compare.model_b)
+        self.compare.run.setEnabled(bool(a and b and a.path != b.path))
 
     def pick_model(self):
         path, _ = QFileDialog.getOpenFileName(self, "选择四类 YOLOv8 权重", str(self.root / "weights"), "模型 (*.pt)")
